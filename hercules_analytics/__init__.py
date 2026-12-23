@@ -1,0 +1,1 @@
+"""Hercules Analytics local application."""
