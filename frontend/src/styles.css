@@ -107,12 +107,16 @@ table :is(th, td) .ha-link:hover:not(:disabled) { color: var(--analytics-accent)
 .ha-dropdown-outlined > .ha-dropdown-value { padding-inline: 10px; }
 .ha-dropdown-icon { display: grid; place-items: center; flex: none; width: 22px; }
 .ha-dropdown-outlined .ha-dropdown-icon { width: 30px; background: linear-gradient(var(--analytics-divider), var(--analytics-divider)) left center / 1px 18px no-repeat; }
-.ha-dropdown-menu { z-index: 100; width: max-content; min-width: max(120px, var(--radix-select-trigger-width)); max-width: var(--radix-select-content-available-width); max-height: min(320px, var(--radix-select-content-available-height)); padding: 4px; overflow: hidden; border: 1px solid var(--analytics-divider); border-radius: 10px; background: var(--analytics-panel); color: var(--analytics-text); box-shadow: 0 8px 24px rgb(15 23 42 / 12%); font: 600 12px / 1.4 "Elms Sans Variable", system-ui, sans-serif; }
+.ha-dropdown-menu { z-index: 100; width: max-content; padding: 4px; overflow: hidden; border: 1px solid var(--analytics-divider); border-radius: 10px; background: var(--analytics-panel); color: var(--analytics-text); box-shadow: 0 8px 24px rgb(15 23 42 / 12%); font: 600 12px / 1.4 "Elms Sans Variable", system-ui, sans-serif; }
 .ha-dropdown-option { display: grid; grid-template-columns: minmax(0, 1fr) 14px; align-items: center; gap: 12px; min-height: 36px; padding: 6px 10px; border-radius: 6px; outline: none; cursor: pointer; }
 .ha-dropdown-option[data-highlighted] { background: var(--analytics-inset); outline: 2px solid var(--analytics-accent); outline-offset: -2px; }
 .ha-dropdown-option[data-state="checked"] { color: var(--analytics-accent); }
 .ha-dropdown-option[data-disabled] { opacity: 0.55; cursor: not-allowed; }
-.ha-dropdown-scroll { display: grid; place-items: center; height: 20px; color: var(--analytics-muted); }
+.ha-search-dropdown { inset: auto; margin: 6px 0; position-area: block-end span-inline-end; justify-self: start; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; min-width: max(120px, anchor-size(width)); max-width: 100%; max-height: min(320px, 100%); }
+.ha-search-dropdown:popover-open { display: flex; flex-direction: column; }
+.ha-dropdown-search { display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: 38px; flex-shrink: 0; color: var(--analytics-muted); border-bottom: 1px solid var(--analytics-divider); }
+.ha-dropdown-search input { width: 0; min-width: 0; flex: 1; color: var(--analytics-text); font: inherit; outline: none; }
+.ha-dropdown-results { min-height: 0; overflow-y: auto; }
 .ha-segments { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; width: fit-content; padding: 4px; border-radius: 10px; background: var(--analytics-track); }
 .ha-segment { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; color: light-dark(var(--color-slate-700), #d4d4d4); font-size: 12px; font-weight: 600; text-align: center; cursor: pointer; }
 .ha-segment:hover { color: var(--analytics-text); }
@@ -187,7 +191,7 @@ table :is(th, td) .ha-link:hover:not(:disabled) { color: var(--analytics-accent)
 .ha-combobox-empty { padding: 12px 10px; color: var(--analytics-muted); font-size: 14px; }
 .ha-combobox-footer { padding: 6px 4px 2px; border-top: 1px solid var(--analytics-divider); margin-top: 4px; }
 
-.ha-tooltip { position: fixed; z-index: 200; max-width: min(18rem, calc(100vw - 24px)); padding: 6px 10px; border-radius: 8px; background: light-dark(var(--color-slate-900), #f5f5f5); color: light-dark(#fff, #111); font-size: 12px; font-weight: 500; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
+.ha-tooltip { position: fixed; z-index: 200; width: max-content; max-width: min(18rem, calc(100% - 24px)); overflow-wrap: anywhere; padding: 6px 10px; border-radius: 8px; background: light-dark(var(--color-slate-900), #f5f5f5); color: light-dark(#fff, #111); font-size: 12px; font-weight: 500; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
 
 .modal-side { place-items: stretch end; padding: 8px; }
 .modal-side .modal-panel { width: min(560px, 100%); max-width: none; height: calc(100dvh - 16px); max-height: none; animation: modal-side-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }

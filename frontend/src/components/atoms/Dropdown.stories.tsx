@@ -33,7 +33,7 @@ export const LongAccountName: Story = {
     options: [{ value: "demo", label: "Synthetic-Demo-A · 7000000000" }, { value: "live", label: "Primary account · 7000000001" }],
   },
   play: async ({ canvas }) => {
-    const trigger = canvas.getByRole("combobox", { name: "Account" });
+    const trigger = canvas.getByRole("button", { name: "Account" });
     const value = trigger.querySelector<HTMLElement>(".ha-dropdown-value")!;
     await expect(value).toHaveStyle({ textOverflow: "ellipsis" });
     await expect(value.scrollWidth).toBeGreaterThan(value.clientWidth);
@@ -43,22 +43,46 @@ export const LongAccountName: Story = {
 
 export const OpenMenu: Story = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole("combobox", { name: "Theme" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Theme" }));
     const menu = screen.getByRole("listbox", { name: "Theme" });
     await expect(menu).toBeVisible();
-    await expect(menu).toHaveClass("ha-dropdown-menu");
-    await expect(menu).toHaveStyle({ borderRadius: "10px" });
+    await expect(menu.closest("[popover]")).toHaveClass("ha-dropdown-menu");
+    await expect(menu.closest("[popover]")).toHaveStyle({ borderRadius: "10px" });
   },
 };
 
 export const KeyboardSelection: Story = {
   play: async ({ canvas }) => {
-    const dropdown = canvas.getByRole("combobox", { name: "Theme" });
+    const dropdown = canvas.getByRole("button", { name: "Theme" });
     dropdown.focus();
     await userEvent.keyboard("{Enter}");
     await expect(screen.getByRole("listbox", { name: "Theme" })).toBeVisible();
+    await expect(screen.getByRole("combobox", { name: "Search theme" })).toHaveFocus();
     await userEvent.keyboard("{End}{Enter}");
     await expect(dropdown).toHaveTextContent("Dark");
+    await expect(dropdown).toHaveFocus();
+  },
+};
+
+export const SearchSelection: Story = {
+  args: {
+    options: [
+      { value: "system", label: "System" },
+      { value: "unavailable", label: "Dark unavailable", disabled: true },
+      { value: "dark", label: "Dark mode" },
+    ],
+  },
+  play: async ({ canvas }) => {
+    const dropdown = canvas.getByRole("button", { name: "Theme" });
+    await userEvent.click(dropdown);
+    const search = await screen.findByRole("combobox", { name: "Search theme" });
+    await userEvent.type(search, "missing");
+    await expect(screen.getByRole("status")).toHaveTextContent("No matches");
+    await userEvent.clear(search);
+    await userEvent.type(search, "MODE dark");
+    await expect(screen.queryByRole("option", { name: "System" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    await expect(dropdown).toHaveTextContent("Dark mode");
     await expect(dropdown).toHaveFocus();
   },
 };

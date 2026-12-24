@@ -23,6 +23,7 @@ const renderLimit = 100; // keeps lists of thousands of options fast
 export function Combobox({ label, options, value, onValueChange, placeholder = "Search", emptyText = "No matches", loading, disabled, className, footer, onOpen }: ComboboxProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -37,38 +38,64 @@ export function Combobox({ label, options, value, onValueChange, placeholder = "
 
   const visible = shown.slice(0, renderLimit);
 
+  function openList() {
+    setOpen(true);
+    setActive(0);
+    onOpen?.();
+  }
+
+  function closeList() {
+    setOpen(false);
+    setQuery("");
+  }
+
   function pick(option?: ComboboxOption) {
     if (!option) return;
     onValueChange(option.value);
-    setOpen(false);
-    setQuery("");
+    closeList();
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setOpen(true);
-      setActive((index) => Math.min(Math.max(index + (event.key === "ArrowDown" ? 1 : -1), 0), visible.length - 1));
+      if (!open) {
+        openList();
+        return;
+      }
+      const next = Math.max(0, Math.min(active + (event.key === "ArrowDown" ? 1 : -1), visible.length - 1));
+      setActive(next);
+      list.current?.children.item(next)?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter" && open) {
       event.preventDefault();
       pick(visible[active]);
     } else if (event.key === "Escape" && open) {
       event.stopPropagation();
-      setOpen(false);
+      closeList();
     }
   }
 
-  return <div className={`ha-combobox ${className ?? ""}`} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+  return <div className={`ha-combobox ${className ?? ""}`} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) closeList(); }}>
     <div className="ha-combobox-field">
       <Search size={15} className="text-muted" aria-hidden="true" />
       <input ref={input} role="combobox" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined} aria-autocomplete="list" disabled={disabled}
         aria-activedescendant={open && visible[active] ? `${id}-${active}` : undefined} className="ha-combobox-input"
         value={open ? query : current?.label ?? ""} placeholder={current?.label ?? placeholder}
-        onFocus={() => { setOpen(true); setActive(0); onOpen?.(); }} onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(0); }} onKeyDown={onKeyDown} />
-      <ChevronDown size={14} aria-hidden="true" className="text-muted" />
+        onFocus={() => { if (!open) openList(); }} onClick={() => { if (!open) openList(); }} onChange={(event) => {
+          if (!open) openList();
+          setQuery(event.target.value);
+          setActive(0);
+          if (list.current) list.current.scrollTop = 0;
+        }} onKeyDown={onKeyDown} />
+      <button type="button" tabIndex={-1} aria-label={open ? `Hide ${label} options` : `Show ${label} options`} aria-expanded={open}
+        aria-controls={open ? id : undefined} disabled={disabled} className="cursor-pointer text-muted disabled:cursor-default"
+        onMouseDown={(event) => event.preventDefault()} onClick={() => {
+          if (open) closeList();
+          else if (document.activeElement === input.current) openList();
+          else input.current?.focus();
+        }}><ChevronDown size={14} aria-hidden="true" /></button>
     </div>
     {open && <div className="ha-dropdown-menu ha-combobox-menu">
-      <ul id={id} role="listbox" aria-label={label} className="ha-combobox-list">
+      <ul ref={list} id={id} role="listbox" aria-label={label} className="ha-combobox-list">
         {visible.map((option, index) => <li key={option.value} id={`${id}-${index}`} role="option" aria-selected={option.value === value}
           data-highlighted={index === active || undefined} className="ha-dropdown-option ha-combobox-option"
           onMouseEnter={() => setActive(index)} onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)}>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 // Replaces the slow native title tooltip: shows ~80ms after hover or on keyboard focus, flips below when there is no room above.
@@ -6,7 +6,16 @@ export function Tooltip({ text, children, className }: { text: string; children:
   const id = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   const [spot, setSpot] = useState<{ x: number; y: number; below: boolean } | null>(null);
+  const tooltip = useRef<HTMLSpanElement>(null);
   const timer = useRef<number>(0);
+
+  useLayoutEffect(() => {
+    if (!spot || !tooltip.current) return;
+    const width = tooltip.current.getBoundingClientRect().width;
+    const gutter = 12;
+    const rightmost = document.documentElement.clientWidth - gutter - width;
+    tooltip.current.style.left = `${Math.max(gutter, Math.min(spot.x - width / 2, rightmost))}px`;
+  }, [spot, text]);
 
   function show() {
     window.clearTimeout(timer.current);
@@ -29,7 +38,7 @@ export function Tooltip({ text, children, className }: { text: string; children:
     <span ref={anchor} tabIndex={0} className={className} aria-describedby={spot ? id : undefined}
       onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide} onKeyDown={(event) => { if (event.key === "Escape") hide(); }}>{children}</span>
     {spot && createPortal(
-      <span id={id} role="tooltip" className="ha-tooltip" style={{ left: spot.x, top: spot.y, transform: `translate(-50%, ${spot.below ? "0" : "-100%"})` }}>{text}</span>,
+      <span ref={tooltip} id={id} role="tooltip" className="ha-tooltip" style={{ top: spot.y, transform: spot.below ? undefined : "translateY(-100%)" }}>{text}</span>,
       document.body,
     )}
   </>;

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { expect, userEvent } from "storybook/test";
 import { Combobox, type ComboboxOption } from "./Combobox";
 
 const accounts: ComboboxOption[] = [
@@ -17,5 +18,28 @@ export const Accounts: StoryObj<typeof meta> = {
   render: () => {
     const [value, setValue] = useState("");
     return <div className="w-96"><Combobox label="Account in this terminal" options={accounts} value={value} onValueChange={setValue} placeholder={`Search ${accounts.length} accounts`} /></div>;
+  },
+};
+
+export const SearchAndReopen: StoryObj<typeof meta> = {
+  ...Accounts,
+  play: async ({ canvas }) => {
+    const field = canvas.getByRole("combobox", { name: "Account in this terminal" });
+    await userEvent.click(field);
+    await userEvent.type(field, "deriv live");
+    await expect(canvas.getAllByRole("option")).toHaveLength(1);
+    await userEvent.keyboard("{Enter}");
+    await expect(field).toHaveValue("778899");
+    await expect(field).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(field);
+    await expect(field).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(canvas.getByRole("button", { name: "Show Account in this terminal options" }));
+    await userEvent.keyboard("{ArrowDown>20/}");
+    const list = canvas.getByRole("listbox");
+    await expect(list.scrollTop).toBeGreaterThan(0);
+    await userEvent.keyboard("{Enter}");
+    await expect(field).toHaveValue("900017");
   },
 };
