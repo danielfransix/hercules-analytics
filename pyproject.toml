@@ -2,4 +2,7 @@
 name = "hercules-analytics"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
-dependencies = []
+dependencies = [
+    "tzdata==2026.5 ; sys_platform == 'win32'",
+    "metatrader5==5.0.6231 ; sys_platform == 'win32'",
+]

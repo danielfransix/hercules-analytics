@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "kind": "synthetic",
+    "brokerReconciled": false,
+    "notes": "Isolated retail-netting case. Replay independently of mt5-hercules-v1.json."
+  },
+  "account": {
+    "server": "Synthetic-Demo-Netting",
+    "login": "70000002",
+    "margin_mode": 0,
+    "currency": "USD"
+  },
+  "settings": {
+    "useSessionDefinitionsFrom": "mt5-hercules-v1.json",
+    "brokerTimePolicy": {
+      "basis": "UTC"
+    },
+    "instrument": {
+      "symbol": "XAUUSD.synthetic",
+      "currency": "USD",
+      "contractSize": "100"
+    }
+  },
+  "deals": [
+    {
+      "ticket": "9007199254745101",
+      "order": "9007199254745201",
+      "position_id": "9007199254745001",
+      "time": 1768293000,
+      "time_msc": "1768293000101",
+      "type": 0,
+      "entry": 0,
+      "symbol": "XAUUSD.synthetic",
+      "volume": "1.00",
+      "price": "100.00",
+      "profit": "0.00",
+      "commission": "-1.00",
+      "swap": "0.00",
+      "fee": "0.00"
+    },
+    {
+      "ticket": "9007199254745102",
+      "order": "9007199254745202",
+      "position_id": "9007199254745001",
+      "time": 1768312800,
+      "time_msc": "1768312800102",
+      "type": 1,
+      "entry": 2,
+      "symbol": "XAUUSD.synthetic",
+      "volume": "1.50",
+      "price": "110.00",
+      "profit": "1000.00",
+      "commission": "0.00",
+      "swap": "0.00",
+      "fee": "0.00"
+    },
+    {
+      "ticket": "9007199254745103",
+      "order": "9007199254745203",
+      "position_id": "9007199254745001",
+      "time": 1768316400,
+      "time_msc": "1768316400103",
+      "type": 0,
+      "entry": 1,
+      "symbol": "XAUUSD.synthetic",
+      "volume": "0.50",
+      "price": "108.00",
+      "profit": "100.00",
+      "commission": "-0.50",
+      "swap": "-1.00",
+      "fee": "-0.25"
+    }
+  ],
+  "observedPositionTickets": [
+    {
+      "afterDeal": "9007199254745101",
+      "ticket": "9007199254745201",
+      "identifier": "9007199254745001"
+    },
+    {
+      "afterDeal": "9007199254745102",
+      "ticket": "9007199254745202",
+      "identifier": "9007199254745001"
+    }
+  ],
+  "expected": {
+    "stablePositionId": "9007199254745001",
+    "openingDirection": "long",
+    "openedAt": "2026-01-13T08:30:00.101Z",
+    "sessionId": "20-london",
+    "reversalSessionIdIfTreatedAsNew": "30-new-york",
+    "dealCount": 3,
+    "reversal": {
+      "dealId": "9007199254745102",
+      "signedBefore": "1.00",
+      "closedLots": "1.00",
+      "openedLots": "0.50",
+      "signedAfter": "-0.50",
+      "brokerProfit": "1000.00",
+      "lifecycleStatus": "open",
+      "closedPositionCount": 0
+    },
+    "flatClose": {
+      "dealId": "9007199254745103",
+      "closedAt": "2026-01-13T15:00:00.103Z",
+      "signedAfter": "0.00",
+      "lifecycleStatus": "closed",
+      "closedPositionCount": 1
+    },
+    "grossRealized": "1100.00",
+    "commission": "-1.50",
+    "swap": "-1.00",
+    "fee": "-0.25",
+    "netRealized": "1097.25"
+  }
+}

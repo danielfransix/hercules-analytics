@@ -1,0 +1,603 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "kind": "synthetic",
+    "capturedFrom": "none",
+    "brokerReconciled": false,
+    "notes": "Invented broker servers, login, tickets, instrument and prices. Original MT5 field names are preserved for fixture adapter parity. Exact decimals and lossless IDs use strings."
+  },
+  "settings": {
+    "reportingTimezone": "UTC",
+    "brokerTimePolicy": {
+      "basis": "UTC"
+    },
+    "range": {
+      "from": "2026-01-13T00:00:00Z",
+      "to": "2026-01-14T00:00:00Z"
+    },
+    "snapshotAsOf": "2026-01-14T00:01:00Z",
+    "currency": "USD",
+    "openingBalance": "10000.00",
+    "instrument": {
+      "symbol": "XAUUSD.synthetic",
+      "currency": "USD",
+      "contractSize": "100"
+    },
+    "sessions": [
+      {
+        "id": "10-asia",
+        "start": "07:00",
+        "end": "12:00",
+        "timezone": "UTC"
+      },
+      {
+        "id": "20-london",
+        "start": "08:00",
+        "end": "16:00",
+        "timezone": "UTC"
+      },
+      {
+        "id": "21-london-alt",
+        "start": "08:00",
+        "end": "16:00",
+        "timezone": "UTC"
+      },
+      {
+        "id": "30-new-york",
+        "start": "13:00",
+        "end": "22:00",
+        "timezone": "UTC"
+      }
+    ]
+  },
+  "accounts": [
+    {
+      "account": {
+        "server": "Synthetic-Demo-A",
+        "login": "70000001"
+      },
+      "deals": [
+        {
+          "ticket": "9007199254743001",
+          "order": "9007199254742001",
+          "position_id": "9007199254741001",
+          "time": 1768293000,
+          "time_msc": "1768293000101",
+          "type": 0,
+          "entry": 0,
+          "symbol": "XAUUSD.synthetic",
+          "volume": "0.50",
+          "price": "100.00",
+          "profit": "0.00",
+          "commission": "-0.50",
+          "swap": "0.00",
+          "fee": "0.00"
+        },
+        {
+          "ticket": "9007199254743002",
+          "order": "9007199254742002",
+          "position_id": "9007199254741001",
+          "time": 1768293300,
+          "time_msc": "1768293300102",
+          "type": 0,
+          "entry": 0,
+          "symbol": "XAUUSD.synthetic",
+          "volume": "0.50",
+          "price": "104.00",
+          "profit": "0.00",
+          "commission": "-0.50",
+          "swap": "0.00",
+          "fee": "0.00"
+        },
+        {
+          "ticket": "9007199254743003",
+          "order": "9007199254742003",
+          "position_id": "9007199254741001",
+          "time": 1768295100,
+          "time_msc": "1768295100103",
+          "type": 1,
+          "entry": 1,
+          "symbol": "XAUUSD.synthetic",
+          "volume": "0.50",
+          "price": "110.00",
+          "profit": "400.00",
+          "commission": "-0.50",
+          "swap": "0.00",
+          "fee": "0.00"
+        },
+        {
+          "ticket": "9007199254743004",
+          "order": "9007199254742004",
+          "position_id": "9007199254741001",
+          "time": 1768298400,
+          "time_msc": "1768298400104",
+          "type": 1,
+          "entry": 1,
+          "symbol": "XAUUSD.synthetic",
+          "volume": "0.50",
+          "price": "98.00",
+          "profit": "-200.00",
+          "commission": "-0.50",
+          "swap": "-2.00",
+          "fee": "-0.25"
+        },
+        {
+          "ticket": "9007199254743005",
+          "order": "0",
+          "position_id": "0",
+          "time": 1768305600,
+          "time_msc": "1768305600000",
+          "type": 2,
+          "entry": 0,
+          "symbol": "",
+          "volume": "0.00",
+          "price": "0.00",
+          "profit": "500.00",
+          "commission": "0.00",
+          "swap": "0.00",
+          "fee": "0.00"
+        },
+        {
+          "ticket": "9007199254743006",
+          "order": "9007199254742005",
+          "position_id": "9007199254741002",
+          "time": 1768312800,
+          "time_msc": "1768312800105",
+          "type": 1,
+          "entry": 0,
+          "symbol": "XAUUSD.synthetic",
+          "volume": "0.50",
+          "price": "112.00",
+          "profit": "0.00",
+          "commission": "-0.50",
+          "swap": "0.00",
+          "fee": "0.00"
+        },
+        {
+          "ticket": "9007199254743007",
+          "order": "9007199254742006",
+          "position_id": "9007199254741002",
+          "time": 1768316400,
+          "time_msc": "1768316400106",
+          "type": 0,
+          "entry": 1,
+          "symbol": "XAUUSD.synthetic",
+          "volume": "0.50",
+          "price": "114.00",
+          "profit": "-100.00",
+          "commission": "-0.50",
+          "swap": "0.00",
+          "fee": "0.00"
+        },
+        {
+          "ticket": "9007199254743008",
+          "order": "0",
+          "position_id": "0",
+          "time": 1768320000,
+          "time_msc": "1768320000000",
+          "type": 2,
+          "entry": 0,
+          "symbol": "",
+          "volume": "0.00",
+          "price": "0.00",
+          "profit": "-50.00",
+          "commission": "0.00",
+          "swap": "0.00",
+          "fee": "0.00"
+        },
+        {
+          "ticket": "9007199254743009",
+          "order": "9007199254742007",
+          "position_id": "9007199254741003",
+          "time": 1768345200,
+          "time_msc": "1768345200107",
+          "type": 0,
+          "entry": 0,
+          "symbol": "XAUUSD.synthetic",
+          "volume": "0.20",
+          "price": "101.00",
+          "profit": "0.00",
+          "commission": "0.00",
+          "swap": "0.00",
+          "fee": "0.00"
+        }
+      ],
+      "orders": [
+        {
+          "ticket": "9007199254742001",
+          "position_id": "9007199254741001",
+          "time_setup": 1768262100,
+          "time_setup_msc": "1768262100001",
+          "time_done": 1768293000,
+          "time_done_msc": "1768293000101",
+          "type": 0,
+          "state": 4,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.50",
+          "volume_current": "0.00",
+          "price_open": "100.00"
+        },
+        {
+          "ticket": "9007199254742002",
+          "position_id": "9007199254741001",
+          "time_setup": 1768293299,
+          "time_setup_msc": "1768293299100",
+          "time_done": 1768293300,
+          "time_done_msc": "1768293300102",
+          "type": 0,
+          "state": 4,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.50",
+          "volume_current": "0.00",
+          "price_open": "104.00"
+        },
+        {
+          "ticket": "9007199254742003",
+          "position_id": "9007199254741001",
+          "time_setup": 1768295099,
+          "time_setup_msc": "1768295099100",
+          "time_done": 1768295100,
+          "time_done_msc": "1768295100103",
+          "type": 1,
+          "state": 4,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.50",
+          "volume_current": "0.00",
+          "price_open": "110.00"
+        },
+        {
+          "ticket": "9007199254742004",
+          "position_id": "9007199254741001",
+          "time_setup": 1768298399,
+          "time_setup_msc": "1768298399100",
+          "time_done": 1768298400,
+          "time_done_msc": "1768298400104",
+          "type": 1,
+          "state": 4,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.50",
+          "volume_current": "0.00",
+          "price_open": "98.00"
+        },
+        {
+          "ticket": "9007199254742005",
+          "position_id": "9007199254741002",
+          "time_setup": 1768312799,
+          "time_setup_msc": "1768312799100",
+          "time_done": 1768312800,
+          "time_done_msc": "1768312800105",
+          "type": 1,
+          "state": 4,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.50",
+          "volume_current": "0.00",
+          "price_open": "112.00"
+        },
+        {
+          "ticket": "9007199254742006",
+          "position_id": "9007199254741002",
+          "time_setup": 1768316399,
+          "time_setup_msc": "1768316399100",
+          "time_done": 1768316400,
+          "time_done_msc": "1768316400106",
+          "type": 0,
+          "state": 4,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.50",
+          "volume_current": "0.00",
+          "price_open": "114.00"
+        },
+        {
+          "ticket": "9007199254742007",
+          "position_id": "9007199254741003",
+          "time_setup": 1768345199,
+          "time_setup_msc": "1768345199100",
+          "time_done": 1768345200,
+          "time_done_msc": "1768345200107",
+          "type": 0,
+          "state": 4,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.20",
+          "volume_current": "0.00",
+          "price_open": "101.00"
+        },
+        {
+          "ticket": "9007199254742008",
+          "position_id": "0",
+          "time_setup": 1768261800,
+          "time_setup_msc": "1768261800100",
+          "time_done": 0,
+          "time_done_msc": "0",
+          "type": 2,
+          "state": 1,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.20",
+          "volume_current": "0.20",
+          "price_open": "97.00"
+        },
+        {
+          "ticket": "9007199254742009",
+          "position_id": "0",
+          "time_setup": 1768302000,
+          "time_setup_msc": "1768302000100",
+          "time_done": 1768302900,
+          "time_done_msc": "1768302900101",
+          "type": 2,
+          "state": 2,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.20",
+          "volume_current": "0.20",
+          "price_open": "90.00"
+        }
+      ],
+      "openPositions": [
+        {
+          "ticket": "9007199254744001",
+          "identifier": "9007199254741003",
+          "time": 1768345200,
+          "time_msc": "1768345200107",
+          "type": 0,
+          "symbol": "XAUUSD.synthetic",
+          "volume": "0.20",
+          "price_open": "101.00",
+          "price_current": "100.90",
+          "profit": "-2.00",
+          "swap": "0.00"
+        }
+      ],
+      "quoteSegments": [
+        {
+          "positionId": "9007199254741002",
+          "source": "synthetic-ticks",
+          "status": "partial",
+          "from": "2026-01-13T14:00:00.105Z",
+          "to": "2026-01-13T15:00:00.106Z",
+          "gaps": [
+            {
+              "from": "2026-01-13T14:06:00.000Z",
+              "to": "2026-01-13T14:50:00.101Z",
+              "reason": "missingTicks"
+            }
+          ],
+          "ticks": [
+            {
+              "time": 1768312800,
+              "time_msc": "1768312800105",
+              "bid": "112.00",
+              "ask": "112.20"
+            },
+            {
+              "time": 1768313100,
+              "time_msc": "1768313100103",
+              "bid": "109.80",
+              "ask": "110.00"
+            },
+            {
+              "time": 1768315800,
+              "time_msc": "1768315800101",
+              "bid": "111.80",
+              "ask": "112.00"
+            },
+            {
+              "time": 1768316400,
+              "time_msc": "1768316400106",
+              "bid": "113.80",
+              "ask": "114.00"
+            }
+          ]
+        }
+      ],
+      "herculesRuns": {
+        "status": "available",
+        "sourceId": "synthetic-ledger-a",
+        "records": [
+          {
+            "runId": "fixture-run-1",
+            "recordedAt": "2026-01-13T08:31:00.000Z",
+            "status": "completed",
+            "brokerLinks": [
+              {
+                "kind": "order",
+                "ticket": "9007199254742001"
+              },
+              {
+                "kind": "deal",
+                "ticket": "9007199254743001"
+              }
+            ],
+            "configVersion": null
+          }
+        ]
+      }
+    },
+    {
+      "account": {
+        "server": "Synthetic-Demo-B",
+        "login": "70000001"
+      },
+      "orders": [
+        {
+          "ticket": "9007199254742001",
+          "position_id": "0",
+          "time_setup": 1768293060,
+          "time_setup_msc": "1768293060101",
+          "time_done": 1768293840,
+          "time_done_msc": "1768293840102",
+          "type": 2,
+          "state": 2,
+          "symbol": "XAUUSD.synthetic",
+          "volume_initial": "0.30",
+          "volume_current": "0.30",
+          "price_open": "80.00"
+        }
+      ],
+      "deals": [],
+      "openPositions": [],
+      "quoteSegments": [],
+      "herculesRuns": {
+        "status": "notConfigured",
+        "records": []
+      }
+    }
+  ],
+  "cases": {
+    "closedPosition": {
+      "account": {
+        "server": "Synthetic-Demo-A",
+        "login": "70000001"
+      },
+      "positionId": "9007199254741001",
+      "firstFillAt": "2026-01-13T08:30:00.101Z",
+      "sessionId": "20-london",
+      "fills": 4,
+      "averageOpeningPrice": "102.00",
+      "initialPositionAfterAdds": "1.00",
+      "remainingAfterPartialClose": "0.50",
+      "finalVolume": "0.00",
+      "grossRealized": "200.00",
+      "commission": "-2.00",
+      "swap": "-2.00",
+      "fee": "-0.25",
+      "netRealized": "195.75"
+    },
+    "losingPosition": {
+      "account": {
+        "server": "Synthetic-Demo-A",
+        "login": "70000001"
+      },
+      "positionId": "9007199254741002",
+      "sessionId": "30-new-york",
+      "grossRealized": "-100.00",
+      "netRealized": "-101.00",
+      "observedFavorableExecutablePrice": "110.00",
+      "everInProfit": "yes",
+      "timeInProfitStatus": "unknown",
+      "quoteCoverageStatus": "partial",
+      "observedGrossMark": "100.00"
+    },
+    "activePosition": {
+      "account": {
+        "server": "Synthetic-Demo-A",
+        "login": "70000001"
+      },
+      "positionId": "9007199254741003",
+      "positionTicket": "9007199254744001",
+      "sessionId": null,
+      "sessionLabel": "Outside session",
+      "asOf": "2026-01-14T00:01:00Z",
+      "floatingPnl": "-2.00"
+    },
+    "dailySummary": {
+      "account": {
+        "server": "Synthetic-Demo-A",
+        "login": "70000001"
+      },
+      "closedCount": 2,
+      "winCount": 1,
+      "lossCount": 1,
+      "grossRealized": "100.00",
+      "netRealized": "94.75",
+      "deposits": "500.00",
+      "withdrawals": "-50.00",
+      "netExternalFlows": "450.00",
+      "endingBalance": "10544.75",
+      "closedPositionIds": [
+        "9007199254741001",
+        "9007199254741002"
+      ],
+      "openCount": 1
+    },
+    "orders": {
+      "pendingTicket": "9007199254742008",
+      "pendingFilledVolume": "0.00",
+      "pendingVisibleOutsideHistory": true,
+      "canceledTicket": "9007199254742009",
+      "canceledFilledVolume": "0.00",
+      "canceledPositionId": null,
+      "pendingSubmittedAt": "2026-01-12T23:50:00.100Z",
+      "crossMidnightCompletedOrder": {
+        "ticket": "9007199254742001",
+        "submittedAt": "2026-01-12T23:55:00.001Z",
+        "completedAt": "2026-01-13T08:30:00.101Z",
+        "includedByCompletionTime": true
+      }
+    },
+    "sessionBoundaries": [
+      {
+        "firstFillAt": "2026-01-13T07:00:00.000Z",
+        "sessionId": "10-asia"
+      },
+      {
+        "firstFillAt": "2026-01-13T08:00:00.000Z",
+        "sessionId": "20-london"
+      },
+      {
+        "firstFillAt": "2026-01-13T13:00:00.000Z",
+        "sessionId": "30-new-york"
+      },
+      {
+        "firstFillAt": "2026-01-13T22:00:00.000Z",
+        "sessionId": null
+      }
+    ],
+    "links": [
+      {
+        "account": {
+          "server": "Synthetic-Demo-A",
+          "login": "70000001"
+        },
+        "kind": "order",
+        "ticket": "9007199254742001",
+        "runId": "fixture-run-1",
+        "configStatus": "unavailable"
+      },
+      {
+        "account": {
+          "server": "Synthetic-Demo-A",
+          "login": "70000001"
+        },
+        "kind": "order",
+        "ticket": "9007199254742004",
+        "runId": null
+      },
+      {
+        "account": {
+          "server": "Synthetic-Demo-B",
+          "login": "70000001"
+        },
+        "kind": "order",
+        "ticket": "9007199254742001",
+        "runId": null
+      }
+    ],
+    "sourceCases": [
+      {
+        "case": "completedEmpty",
+        "source": "deals",
+        "account": {
+          "server": "Synthetic-Demo-B",
+          "login": "70000001"
+        },
+        "recordCount": 0
+      },
+      {
+        "case": "notConfigured",
+        "source": "hercules",
+        "account": {
+          "server": "Synthetic-Demo-B",
+          "login": "70000001"
+        },
+        "recordCount": null
+      },
+      {
+        "case": "partial",
+        "source": "quotes",
+        "account": {
+          "server": "Synthetic-Demo-A",
+          "login": "70000001"
+        },
+        "positionId": "9007199254741002"
+      }
+    ]
+  }
+}

@@ -1,0 +1,97 @@
+.date-range-dialog {
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow: auto;
+  border-radius: 16px;
+  background: var(--analytics-panel);
+  color: var(--analytics-text);
+  box-shadow: 0 24px 60px rgb(15 23 42 / 24%);
+  overscroll-behavior: contain;
+}
+
+.date-range-dialog::backdrop {
+  background: rgb(15 23 42 / 48%);
+}
+
+.date-range-form {
+  display: grid;
+  gap: 20px;
+  padding: clamp(14px, 5.5vw, 24px);
+}
+
+.date-range-form h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.date-range-endpoints {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.date-range-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.date-range-field button {
+  display: flex;
+  min-width: 0;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--analytics-divider);
+  border-radius: 8px;
+  padding-inline: 10px;
+  cursor: pointer;
+}
+
+.date-range-field button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.date-range-field button svg {
+  flex: none;
+}
+
+.date-range-field button[aria-pressed="true"] {
+  border-color: var(--analytics-accent);
+  color: var(--analytics-accent);
+}
+
+.date-range-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.date-range-actions p {
+  color: var(--analytics-muted);
+  font-size: 12px;
+}
+
+.date-range-actions button[type="submit"] {
+  align-self: stretch;
+  min-height: 44px;
+}
+
+@media (max-height: 680px) {
+  .date-range-form {
+    gap: 12px;
+    padding-block: 16px;
+  }
+
+  .date-range-dialog .calendar-picker {
+    gap: 4px;
+    padding-block: 8px;
+  }
+}
