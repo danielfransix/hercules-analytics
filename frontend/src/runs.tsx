@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowUpRight, Database, Info, Minus, Plus, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { accountApi, accountUrl, post, useResource, type SourceState } from "./api";
 import type { RouteProps } from "./shell";
 import { CollapsibleSection } from "./components/molecules/CollapsibleSection";
@@ -11,21 +11,27 @@ import { Field } from "./components/molecules/Field";
 import { Metric } from "./components/molecules/Metric";
 import { FilterPanel } from "./components/molecules/FilterPanel";
 import { SortTh, useTableSort } from "./components/molecules/SortHeader";
+import { Clip, ScrollTable } from "./components/molecules/ScrollTable";
 
 type Link = { kind: "order" | "deal" | "position"; ticket: string; available: boolean };
-type Event = { at?: string | null; kind: string; symbol?: string | null; status?: string | null; retcode?: string | number | null; timeBasis?: string; brokerLinks?: Link[] };
+type Event = { sequence?: number; at?: string | null; kind: string; symbol?: string | null; status?: string | null; retcode?: string | number | null; timeBasis?: string; brokerLinks?: Link[] };
 type Run = {
   runId: string;
   sourceId: string;
   recordedAt?: string | null;
+  startedAt?: string | null;
   status: string;
+  tracking?: boolean;
   symbols?: string[];
   counts?: { orders?: number | null; rejected?: number | null; errors?: number | null; skipped?: number | null; proposals?: number | null; responses?: number | null };
   errorTypes?: string[];
   timeline?: Event[];
+  eventCount?: number | null;
   brokerLinks?: Link[];
   configVersion?: string | null;
   configSnapshot?: Record<string, unknown> | null;
+  configChanges?: Record<string, { before?: unknown; after?: unknown }> | null;
+  inferenceModels?: { provider: string; model: string }[];
 };
 type RunList = { rows: Run[]; state: SourceState; nextBefore?: string | null; connected: boolean };
 type Mutation = { state?: SourceState; status?: SourceState["status"]; reasonCode?: string | null };
@@ -33,9 +39,11 @@ type Mutation = { state?: SourceState; status?: SourceState["status"]; reasonCod
 const panel = "rounded-xl border border-divider bg-panel";
 const section = "min-w-0 space-y-4 border-t border-divider pt-7";
 const cell = "h-[46px] border-b border-divider px-2.5 py-2 text-left text-xs align-middle";
+const line = cell + " whitespace-nowrap"; // Table rows stay on one line; wide tables scroll sideways.
 const statuses = [
   { value: "", label: "All statuses" }, { value: "completed", label: "Completed" },
   { value: "failed", label: "Failed" }, { value: "partial", label: "Incomplete" }, { value: "running", label: "Running" },
+  { value: "interrupted", label: "Interrupted" },
 ];
 const outcomes = [
   { value: "", label: "All outcomes" }, { value: "orderSent", label: "Order sent" },
@@ -63,12 +71,52 @@ const filterOptions = [
 ] as const;
 const viewOptions = tableViews.map(view => ({ value: view, label: view }));
 const statusText: Record<string, string> = {
-  completed: "Completed", failed: "Failed", partial: "Incomplete", running: "Running",
+  completed: "Completed", failed: "Failed", partial: "Incomplete", running: "Running", interrupted: "Interrupted",
 };
 const eventText: Record<string, string> = {
-  cycle_completed: "Cycle completed", broker_response: "Broker response",
+  cycle_started: "Cycle started", cycle_completed: "Cycle completed", cycle_interrupted: "Cycle interrupted",
+  inference_started: "AI request started", broker_response: "Broker response",
   decision_validated: "Decision validated", policy_rejection: "Policy rejection",
 };
+
+function useRunUpdates(accountId: string, enabled: boolean, setRevision: (revision: number) => void) {
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    let inFlight = false;
+    let timer: number | undefined;
+    const refresh = async () => {
+      if (cancelled || inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const result = await post<Mutation>(accountApi(accountId, "runs/refresh"), { live: true });
+        const next = result.state?.revision;
+        if (!cancelled && next !== undefined) {
+          setRevision(next);
+          setError(false);
+        }
+      } catch {
+        if (!cancelled) setError(true);
+      } finally {
+        inFlight = false;
+        if (!cancelled && !document.hidden) timer = window.setTimeout(refresh, 5000);
+      }
+    };
+    const onVisibilityChange = () => {
+      window.clearTimeout(timer);
+      void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    void refresh();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [accountId, enabled, setRevision]);
+  return enabled && error;
+}
 
 function dateLabel(value: string | null | undefined, zone: string) {
   if (!value || Number.isNaN(Date.parse(value))) return "Unavailable";
@@ -126,7 +174,8 @@ function Metrics({ values, plain = false }: { values: [string, number | null, st
 }
 
 function RunStatus({ value, spacious = false }: { value: string; spacious?: boolean }) {
-  const tone = value === "failed" ? "text-danger" : value === "completed" ? "text-[var(--analytics-success)]" : "text-muted";
+  const tone = value === "failed" ? "text-danger" : value === "completed" ? "text-[var(--analytics-success)]"
+    : value === "running" ? "text-accent" : "text-muted";
   return (
     <span className={`font-semibold ${spacious ? "text-base" : "text-xs"} ${tone}`}>
       {statusText[value] ?? textLabel(value)}
@@ -184,20 +233,20 @@ function RunTimeline({ events, account, search }: {
 }) {
   const [symbol, setSymbol] = useState("");
   const [kind, setKind] = useState("");
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const symbols = [...new Set(events.flatMap(event => event.symbol ? [event.symbol] : []))].sort();
   const kinds = [...new Set(events.map(event => event.kind))].sort();
-  const shown = events.map((event, index) => ({ event, index })).filter(({ event }) => (
+  const shown = events.map((event, index) => ({
+    event, id: event.sequence == null ? `row-${index}` : `event-${event.sequence}`,
+  })).filter(({ event }) => (
     (!symbol || event.symbol === symbol) && (!kind || event.kind === kind)
   ));
-  const active = shown.find(({ index }) => index === selected)?.event;
+  const active = shown.find(({ id }) => id === selected)?.event;
   const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "medium", timeZone: account.reportingZone });
 
   return <CollapsibleSection scope="run" id="timeline" title="Execution timeline"
-    description={<>{shown.length} {shown.length === 1 ? "event" : "events"} · {account.reportingZone}</>}>
-    <div className="grid gap-6">
-    <header className="flex flex-wrap items-center justify-end gap-4">
-      {!!events.length && <FilterPanel label={symbol || kind ? "Filters applied" : "Filters"} title="Timeline filters">{(close) => <>
+    description={<>{shown.length} {shown.length === 1 ? "event" : "events"} · {account.reportingZone}</>}
+    actions={!!events.length && <FilterPanel label={symbol || kind ? "Filters applied" : "Filters"} title="Timeline filters">{(close) => <>
         <Field label="Symbol"><Dropdown label="Symbol" className="w-full" value={symbol}
           options={[{ value: "", label: "All symbols" }, ...symbols.map(value => ({ value, label: value }))]} onValueChange={setSymbol} /></Field>
         <Field label="Event"><Dropdown label="Event" className="w-full" value={kind}
@@ -206,23 +255,23 @@ function RunTimeline({ events, account, search }: {
           <Button variant="quiet" disabled={!symbol && !kind} onClick={() => { setSymbol(""); setKind(""); }}>Clear filters</Button>
           <Button onClick={close}>Done</Button>
         </div>
-      </>}</FilterPanel>}
-    </header>
+      </>}</FilterPanel>}>
+    <div className="grid gap-6">
     {shown.length ? <div className={`grid min-w-0 items-start gap-6 ${active ? "lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]" : ""}`}>
       <ol aria-label="Run events">
-        {shown.map(({ event, index }, row) => {
+        {shown.map(({ event, id }, row) => {
           const title = eventText[event.kind] ?? textLabel(event.kind);
           const timestamp = event.at ? new Date(event.at) : undefined;
-          return <li key={index} className={`grid min-h-20 grid-cols-[66px_16px_minmax(0,1fr)] gap-3 border-t border-divider py-4 pr-2 first:border-t-0 ${index === selected ? "rounded-lg outline outline-accent -outline-offset-1" : ""}`}>
+          return <li key={id} className={`grid min-h-20 grid-cols-[66px_16px_minmax(0,1fr)] gap-3 border-t border-divider py-4 pr-2 first:border-t-0 ${id === selected ? "rounded-lg outline outline-accent -outline-offset-1" : ""}`}>
             <span className="pl-1.5 pt-1 text-xs tabular-nums text-muted">{timestamp && Number.isFinite(timestamp.valueOf()) ? timeFormat.format(timestamp) : "—"}</span>
             <span aria-hidden="true" className="flex flex-col items-center gap-1 pt-1.5">
-              <span className={`h-[7px] w-[7px] rounded-full ${index === selected ? "bg-accent" : "bg-divider"}`} />
+              <span className={`h-[7px] w-[7px] rounded-full ${id === selected ? "bg-accent" : "bg-divider"}`} />
               {row < shown.length - 1 && <span className="w-px flex-1 bg-divider" />}
             </span>
             <div className="grid min-w-0 gap-1">
               <div className="flex flex-wrap items-baseline gap-x-3">
-                <button type="button" className="text-left font-semibold" aria-pressed={index === selected}
-                  onClick={() => setSelected(index === selected ? null : index)}>{title}</button>
+                <button type="button" className="text-left font-semibold" aria-pressed={id === selected}
+                  onClick={() => setSelected(id === selected ? null : id)}>{title}</button>
                 <span className="text-xs text-muted">{[event.symbol, event.status && textLabel(event.status)].filter(Boolean).join(" · ")}</span>
               </div>
               {event.timeBasis === "cycleRecordedAt" && <span className="text-xs text-muted">Time recorded for the cycle</span>}
@@ -240,10 +289,58 @@ function RunTimeline({ events, account, search }: {
   </CollapsibleSection>;
 }
 
-function RunDetail({ account, recordId, revision, search }: RouteProps) {
+function RunConfig({ run }: { run: Run }) {
+  if (!run.configVersion || !run.configSnapshot) {
+    return <div className="grid gap-3 text-sm">
+      <p className="text-muted">Full settings were not recorded for this run.</p>
+      {run.inferenceModels?.length ? <div className="grid gap-1">
+        <p className="font-semibold">Recorded AI provider and model</p>
+        <ul className="grid gap-1">
+          {run.inferenceModels.map(({ provider, model }) =>
+            <li key={JSON.stringify([provider, model])} className="wrap-anywhere">{provider} / {model}</li>
+          )}
+        </ul>
+      </div> : null}
+    </div>;
+  }
+
+  const changes = Object.entries(run.configChanges ?? {});
+  return <div className="grid min-w-0 gap-4 text-sm">
+    <p className="wrap-anywhere text-muted">Config version <code>{run.configVersion}</code></p>
+    <div className="grid gap-2">
+      <h3 className="font-semibold">Changes from previous run</h3>
+      {changes.length ? <dl className="divide-y divide-divider">
+        {changes.map(([setting, { before, after }]) => <div key={setting} className="grid gap-2 py-3 first:pt-0">
+          <dt className="wrap-anywhere font-mono text-xs font-semibold">{setting}</dt>
+          <dd className="grid min-w-0 gap-2 sm:grid-cols-2">
+            <div className="grid content-start gap-1">
+              <span className="text-xs text-muted">Previous</span>
+              <code className="wrap-anywhere">{before === undefined ? "Absent" : JSON.stringify(before)}</code>
+            </div>
+            <div className="grid content-start gap-1">
+              <span className="text-xs text-muted">Current</span>
+              <code className="wrap-anywhere">{after === undefined ? "Absent" : JSON.stringify(after)}</code>
+            </div>
+          </dd>
+        </div>)}
+      </dl> : <p className="text-muted">{run.configChanges
+        ? "No settings changed."
+        : "No configuration snapshot is available for the previous run."}</p>}
+    </div>
+    <details className="grid min-w-0">
+      <summary className="w-fit cursor-pointer font-semibold">Full settings</summary>
+      <pre className="mt-2 overflow-auto rounded-lg border border-divider bg-workspace p-3">{JSON.stringify(run.configSnapshot, null, 2)}</pre>
+    </details>
+  </div>;
+}
+
+function RunDetail({ account, recordId, revision, search, fixture }: RouteProps) {
   const path = recordId ? accountApi(account.accountId, `runs/${encodeURIComponent(recordId)}`) : null;
-  const response = useResource<Run>(path, revision);
+  const [liveRevision, setLiveRevision] = useState(0);
+  const response = useResource<Run>(path, revision + liveRevision);
   const run = response.data;
+  const running = run?.status === "running";
+  const liveError = useRunUpdates(account.accountId, !fixture && (run?.tracking ?? running), setLiveRevision);
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-(--space-section)">
       {!run && <a className="ha-link" href={accountUrl(account.accountId, "runs", search)}><ArrowLeft size={14} aria-hidden="true" />Hercules Runs</a>}
@@ -256,12 +353,16 @@ function RunDetail({ account, recordId, revision, search }: RouteProps) {
               <a className="ha-link mb-(--space-title-caption)" href={accountUrl(account.accountId, "runs", search)}><ArrowLeft size={14} aria-hidden="true" />Hercules Runs</a>
               <div className="flex flex-wrap items-center gap-3">
                 <h1 className="wrap-anywhere text-[32px] font-bold leading-tight">{run.runId}</h1>
-                <RunStatus value={run.status} spacious />
+                <span aria-live="polite"><RunStatus value={run.status} spacious /></span>
               </div>
               <p className="mt-(--space-title-caption) text-sm text-muted">{account.label}</p>
             </div>
             <div className="grid gap-1.5 sm:text-right">
-              <p className="text-xs text-muted">{dateLabel(run.recordedAt, account.reportingZone)} · {account.reportingZone}</p>
+              <p className="text-xs text-muted">{running && run.startedAt ? "Started " : ""}{dateLabel(running ? run.startedAt ?? run.recordedAt : run.recordedAt, account.reportingZone)} · {account.reportingZone}</p>
+              {running && <p role="status" className="text-xs text-muted">{liveError
+                ? "Live updates are temporarily unavailable. Retrying…"
+                : "Counts may change during the run."}</p>}
+              {run.status === "interrupted" && <p className="text-xs text-muted">Hercules did not record a completed cycle.</p>}
             </div>
           </header>
           <Metrics plain values={[
@@ -275,12 +376,7 @@ function RunDetail({ account, recordId, revision, search }: RouteProps) {
             <BrokerLinks links={run.brokerLinks} account={account} search={search} />
           </CollapsibleSection>
           <CollapsibleSection scope="run" id="config" title="Config used">
-            {run.configVersion && run.configSnapshot ? (
-              <div className="grid gap-3">
-                <p className="text-sm text-muted">Recorded revision {run.configVersion}</p>
-                <pre className="overflow-auto rounded-lg border border-divider bg-workspace p-3 text-sm">{JSON.stringify(run.configSnapshot, null, 2)}</pre>
-              </div>
-            ) : <p className="text-sm text-muted">No immutable configuration was recorded for this run.</p>}
+            <RunConfig run={run} />
           </CollapsibleSection>
           </div>
         </>
@@ -312,30 +408,86 @@ function RunFilters({ search, update }: { search: URLSearchParams; update: (filt
   </form>;
 }
 
+type Candidate = { path: string; root: string; runCount: number | null; lastRunAt: string | null; current: boolean };
+
+function SourceChooser({ account, busy, onConnect, onCancel, onInvalid }: {
+  account: RouteProps["account"]; busy: boolean; onConnect: (path: string) => void; onCancel: () => void; onInvalid: (text: string) => void;
+}) {
+  const found = useResource<{ candidates: Candidate[] }>(accountApi(account.accountId, "runs/sources"));
+  const candidates = found.data?.candidates ?? [];
+  const [picked, setPicked] = useState<string>();
+  const [folder, setFolder] = useState("");
+  // One ledger is preselected so connecting it takes a single confirm.
+  const selected = picked ?? candidates.find((item) => item.current)?.path ?? (candidates.length === 1 ? candidates[0].path : undefined);
+  return (
+    <form className={panel + " space-y-4 p-5"} onSubmit={(event) => {
+      event.preventDefault();
+      const typed = folder.trim();
+      if (typed && !/^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(typed)) return onInvalid("Enter the full path to the Hercules folder.");
+      const path = typed || selected;
+      if (path) onConnect(path);
+      else onInvalid("Choose a ledger or enter the Hercules folder.");
+    }}>
+      <h2 className="text-xl font-semibold">Choose a Hercules ledger</h2>
+      {found.loading && <p role="status" className="text-sm text-muted">Looking for this account’s ledgers…</p>}
+      {!found.loading && candidates.length === 0 && (
+        <p className="text-sm text-muted">No ledger for this broker account was found in the usual places. Enter the Hercules folder below.</p>
+      )}
+      {candidates.length > 0 && (
+        <fieldset className="max-w-2xl space-y-2">
+          <legend className="sr-only">Ledgers found for this account</legend>
+          {candidates.map((item) => (
+            <label key={item.path} className="flex cursor-pointer items-start gap-3 rounded-lg border border-divider p-3 text-sm has-checked:border-(--analytics-accent)">
+              <input type="radio" name="ledger" className="mt-1" checked={selected === item.path && !folder.trim()} onChange={() => { setPicked(item.path); setFolder(""); }} />
+              <span className="min-w-0">
+                <span className="block break-all font-medium">{item.root}</span>
+                <span className="block text-xs text-muted">
+                  {item.runCount === null ? "Could not read this ledger" : `${item.runCount} runs`}
+                  {item.lastRunAt ? ` · last run ${dateLabel(item.lastRunAt, account.reportingZone)}` : ""}
+                  {item.current ? " · connected" : ""}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <label className="block max-w-2xl text-sm font-medium" htmlFor="hercules-ledger-path">{candidates.length ? "Or use a different Hercules folder" : "Hercules folder"}</label>
+      <Input id="hercules-ledger-path" value={folder} onChange={(event) => setFolder(event.target.value)} autoComplete="off" className="block w-full max-w-2xl" placeholder="C:\Users\you\Documents\GitHub\Hercules" />
+      <p className="text-sm text-muted">Analytics opens the ledger read-only. A folder with its own state location is remembered for next time.</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button disabled={busy} type="submit" variant="primary">Connect source</Button>
+        <Button type="button" onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
 function RunHistory({ account, search, revision, fixture, navigate }: RouteProps) {
   const [tableView, setTableView] = useState<TableView>("Run history");
   const [action, setAction] = useState<"attach" | "refresh" | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
   const [choosing, setChoosing] = useState(false);
   const [sourceRevision, setSourceRevision] = useState(0);
+  const [liveRevision, setLiveRevision] = useState(0);
   const activeFilters = readFilters(search);
   const query = accountScope(search);
   for (const key of [...runFilterKeys, "before"]) {
     const value = search.get(key);
     if (value) query.set(key, value);
   }
-  const response = useResource<RunList>(accountApi(account.accountId, "runs", query), revision + sourceRevision);
+  const response = useResource<RunList>(accountApi(account.accountId, "runs", query), revision + sourceRevision + liveRevision);
   const data = response.data;
   const rows = data?.rows ?? [];
   // Sorting reorders the runs already loaded on this page.
   const sortedRuns = useTableSort(rows, {
     run: (row) => row.runId, status: (row) => row.status, recorded: (row) => row.recordedAt ? Date.parse(row.recordedAt) : null, symbols: (row) => row.symbols?.length ?? null,
-    events: (row) => row.timeline?.length ?? null, orders: (row) => row.counts?.orders ?? null, skipped: (row) => row.counts?.skipped ?? null,
+    events: (row) => row.eventCount ?? row.timeline?.length ?? null, orders: (row) => row.counts?.orders ?? null, skipped: (row) => row.counts?.skipped ?? null,
     rejected: (row) => row.counts?.rejected ?? null, errors: (row) => row.counts?.errors ?? null, errorType: (row) => recordedErrors(row) === "—" ? null : recordedErrors(row),
   }, null, ["run", "status", "errorType"]);
   const hasFilters = Object.keys(activeFilters).length > 0;
   const canManage = !fixture;
   const connected = data?.connected ?? false;
+  const liveError = useRunUpdates(account.accountId, canManage && connected && !choosing && !action && !search.has("before"), setLiveRevision);
   const active = rows.filter((row) => row.status === "running").length;
   const incomplete = rows.filter((row) => row.status === "partial").length;
   const runNote = [active && `${active} active`, incomplete && `${incomplete} incomplete`].filter(Boolean).join(" · ");
@@ -392,6 +544,7 @@ function RunHistory({ account, search, revision, fixture, navigate }: RouteProps
       {response.error && <p role="alert" className="ha-notice ha-error">{ledgerMessage(response.error, response.error)}</p>}
       {action && <p role="status" className="text-sm text-muted">Checking ledger source…</p>}
       {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "ha-notice ha-error" : "ha-notice"}>{feedback.text}</p>}
+      {liveError && !feedback?.error && <p role="status" className="text-sm text-muted">Live updates are temporarily unavailable. Retrying…</p>}
       {!data && response.loading && <p role="status" className="border-t border-divider pt-5 text-muted">Loading run history…</p>}
       {data && !connected && (
         <section className="flex min-h-95 flex-col items-center justify-center gap-3 border-t border-divider p-6 text-center">
@@ -401,24 +554,7 @@ function RunHistory({ account, search, revision, fixture, navigate }: RouteProps
         </section>
       )}
       {choosing && canManage && (
-        <form className={panel + " space-y-4 p-5"} onSubmit={(event) => {
-          event.preventDefault();
-          const path = String(new FormData(event.currentTarget).get("path") ?? "").trim();
-          if (!/^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(path)) {
-            setFeedback({ text: "Enter the full path to the Hercules folder.", error: true });
-            return;
-          }
-          void submit("attach", path);
-        }}>
-          <h2 className="text-xl font-semibold">Choose the Hercules folder</h2>
-          <label className="block max-w-2xl text-sm font-medium" htmlFor="hercules-ledger-path">Hercules folder</label>
-          <Input id="hercules-ledger-path" name="path" autoComplete="off" required className="block w-full max-w-2xl" placeholder="C:\Users\you\Documents\GitHub\Hercules" />
-          <p className="text-sm text-muted">Analytics finds this account’s ledger from the folder and opens it read-only.</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button disabled={action !== null} type="submit" variant="primary">Connect source</Button>
-            <Button type="button" onClick={() => setChoosing(false)}>Cancel</Button>
-          </div>
-        </form>
+        <SourceChooser account={account} busy={action !== null} onConnect={(path) => void submit("attach", path)} onCancel={() => setChoosing(false)} onInvalid={(text) => setFeedback({ text, error: true })} />
       )}
       {connected && data && (
         <>
@@ -445,26 +581,26 @@ function RunHistory({ account, search, revision, fixture, navigate }: RouteProps
               <div className="flex items-center gap-2 text-xs text-muted"><span>Times in {account.reportingZone}</span><Tooltip text="A dash means the ledger did not supply the value."><Info size={15} aria-label="More information" role="img" /></Tooltip></div>
             </header>
             {rows.length ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <ScrollTable>
+                <table className="w-max min-w-full text-sm">
                   <caption className="sr-only">{tableView} for {account.label}</caption>
                   <thead className="bg-inset text-muted"><tr>{(tableView === "Run history"
                     ? [["run", "Run"], ["status", "Status"], [null, "Source"], [null, "Account"], ["recorded", "Recorded"], ["symbols", "Symbols"]]
                     : [["run", "Run"], ["events", "Events"], ["orders", "Orders sent"], ["skipped", "Skipped"], ["rejected", "Rejected"], ["errors", "Errors"], ["errorType", "Error type"]]
-                  ).map(([key, label]) => key ? <SortTh key={key} id={key} label={label} className={cell + " h-10!"} sort={sortedRuns.sort} onSort={sortedRuns.onSort} /> : <th className={cell + " h-10!"} scope="col" key={label}>{label}</th>)}</tr></thead>
+                  ).map(([key, label]) => key ? <SortTh key={key} id={key} label={label} className={line + " h-10!"} sort={sortedRuns.sort} onSort={sortedRuns.onSort} /> : <th className={line + " h-10!"} scope="col" key={label}>{label}</th>)}</tr></thead>
                   <tbody>{sortedRuns.rows.map((row) => (
                     <tr key={row.sourceId + row.runId}>
-                      <td className={cell}><a href={accountUrl(account.accountId, "runs", search, row.runId)} className="ha-link">{row.runId}<ArrowUpRight size={13} aria-hidden="true" /></a></td>
-                      {tableView === "Run history" ? <><td className={cell}><RunStatus value={row.status} /></td>
-                      <td className={cell}>Recorded</td>
-                      <td className={cell}>{account.label}</td>
-                      <td className={cell}>{dateLabel(row.recordedAt, account.reportingZone)}</td>
-                      <td className={cell}>{row.symbols?.length ? row.symbols.join(", ") : "Unavailable"}</td>
-                      </> : <><td className={cell}>{row.timeline?.length ?? "—"}</td><td className={cell}>{row.counts?.orders ?? "—"}</td><td className={cell}>{row.counts?.skipped ?? "—"}</td><td className={cell}>{row.counts?.rejected ?? "—"}</td><td className={cell}>{row.counts?.errors ?? "—"}</td><td className={cell}>{recordedErrors(row)}</td></>}
+                      <td className={line}><a href={accountUrl(account.accountId, "runs", search, row.runId)} className="ha-link">{row.runId}<ArrowUpRight size={13} aria-hidden="true" /></a></td>
+                      {tableView === "Run history" ? <><td className={line}><RunStatus value={row.status} /></td>
+                      <td className={line}>Recorded</td>
+                      <td className={line}><Clip className="max-w-[16rem]" text={account.label} /></td>
+                      <td className={line}>{dateLabel(row.status === "running" ? row.startedAt ?? row.recordedAt : row.recordedAt, account.reportingZone)}</td>
+                      <td className={line}><Clip className="max-w-[32rem]" text={row.symbols?.length ? row.symbols.join(", ") : "Unavailable"} /></td>
+                      </> : <><td className={line}>{row.eventCount ?? row.timeline?.length ?? "—"}</td><td className={line}>{row.counts?.orders ?? "—"}</td><td className={line}>{row.counts?.skipped ?? "—"}</td><td className={line}>{row.counts?.rejected ?? "—"}</td><td className={line}>{row.counts?.errors ?? "—"}</td><td className={line}><Clip className="max-w-[20rem]" text={String(recordedErrors(row))} /></td></>}
                     </tr>
                   ))}</tbody>
                 </table>
-              </div>
+              </ScrollTable>
             ) : <div className="grid min-h-56 content-center justify-items-center gap-2 border-t border-divider p-6 text-center"><h3 className="text-lg font-bold">{data.state.status === "available" ? "No matching runs" : "Hercules logs unavailable"}</h3><p className="text-sm text-muted">{data.state.status === "available" ? hasFilters ? "No runs match these filters." : "No runs were recorded in this range." : "Run history is unavailable for this view."}</p></div>}
             {(search.has("before") || data.nextBefore) && (
               <div className="flex flex-wrap items-center gap-2 p-4">
@@ -480,5 +616,5 @@ function RunHistory({ account, search, revision, fixture, navigate }: RouteProps
 }
 
 export function Runs(props: RouteProps) {
-  return props.recordId ? <RunDetail {...props} /> : <RunHistory key={props.account.accountId} {...props} />;
+  return props.recordId ? <RunDetail key={props.recordId} {...props} /> : <RunHistory key={props.account.accountId} {...props} />;
 }

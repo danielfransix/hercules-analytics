@@ -51,6 +51,93 @@ class LedgerTest(TestCase):
     def route(self, method="GET", tail=(), payload=None, account=None, query=None):
         return dispatch(self.storage, account or self.account, "runs", list(tail), method, payload, query or {})
 
+    def test_live_poll_does_not_write_during_a_source_change(self):
+        self.create_ledger()
+        status, result = self.route("POST", ["source"], {"path": str(self.source)})
+        self.assertEqual(status, 200)
+        with ledger._SOURCE_WRITE_LOCK, patch.object(ledger, "_refresh") as refresh:
+            status, pending = self.route("POST", ["refresh"], {"live": True})
+        self.assertEqual((status, pending["state"]["revision"]), (200, result["state"]["revision"]))
+        refresh.assert_not_called()
+
+    def append_events(self, *events):
+        with closing(sqlite3.connect(self.source)) as db, db:
+            db.executemany("INSERT INTO events(kind, data, created) VALUES (?, ?, ?)", (
+                (kind, json.dumps(payload), at) for kind, payload, at in events
+            ))
+
+    def test_live_run_keeps_one_link_and_timed_evidence_as_progress_arrives(self):
+        self.create_ledger()
+        token = "f" * 32
+        progress = {"run_id": token, "symbol": "XAUUSD"}
+        config = {"version": "a" * 64, "values": {"MAX_TOKENS": 100}}
+        self.append_events(("cycle_started", {**progress, "symbols": ["XAUUSD"], "config_snapshot": config}, STAMP))
+        with patch.object(ledger, "_now", return_value="2026-01-13T18:00:01Z"):
+            self.assertEqual(self.route("POST", ["source"], {"path": str(self.source)})[0], 200)
+            [started] = self.route(query={"status": ["running"]})[1]["rows"]
+            run_id = started["runId"]
+            self.assertTrue(run_id.endswith(token))
+            self.assertEqual(started["startedAt"], "2026-01-13T18:00:00.000Z")
+            self.assertEqual(started["eventCount"], 1)
+
+        self.append_events(
+            ("decision_validated", {**progress, "decision": "never-export-this"}, "2026-01-13T18:00:02Z"),
+            ("broker_response", {**progress, "run_id": "c" * 32}, "2026-01-13T18:00:03Z"),
+            ("cycle_heartbeat", progress, "2026-01-13T18:00:15Z"),
+        )
+        with patch.object(ledger, "_now", return_value="2026-01-13T18:00:16Z"):
+            updated = self.route("POST", ["refresh"], {"live": True})[1]["state"]
+            idle = self.route("POST", ["refresh"], {"live": True})[1]["state"]
+            self.assertEqual(updated["revision"], idle["revision"])
+            detail = self.route(tail=[run_id])[1]
+            self.assertTrue(detail["tracking"])
+            self.assertEqual(detail["counts"]["proposals"], 1)
+            self.assertEqual(detail["counts"]["responses"], 0)
+            self.assertEqual(detail["lastActivityAt"], "2026-01-13T18:00:15.000Z")
+            self.assertEqual([event["kind"] for event in detail["timeline"]], ["cycle_started", "decision_validated"])
+            self.assertEqual(detail["timeline"][-1]["sequence"], 3)
+            self.assertNotIn("never-export-this", json.dumps(detail))
+
+        self.append_events(("cycle_completed", {**progress, "success": True, "config_snapshot": config}, "2026-01-13T18:00:20Z"))
+        with patch.object(ledger, "_now", return_value="2026-01-13T18:00:21Z"):
+            self.assertEqual(self.route("POST", ["refresh"], {"live": True})[0], 200)
+        detail = self.route(tail=[run_id])[1]
+        self.assertFalse(detail["tracking"])
+        self.assertEqual(detail["status"], "completed")
+        self.assertEqual(detail["startedAt"], started["startedAt"])
+        self.assertEqual(detail["recordedAt"], "2026-01-13T18:00:20.000Z")
+        self.assertEqual(detail["counts"]["proposals"], 1)
+        self.assertEqual(detail["configSnapshot"], config["values"])
+        self.assertEqual(detail["timeline"][-1]["kind"], "cycle_completed")
+        self.assertEqual(len(self.route()[1]["rows"]), 2)
+
+    def test_live_refresh_marks_missing_heartbeats_and_explicit_interruptions(self):
+        self.create_ledger()
+        first, second = {"run_id": "a" * 32}, {"run_id": "b" * 32}
+        self.append_events(("cycle_started", first, STAMP))
+        with patch.object(ledger, "_now", return_value="2026-01-13T18:00:01Z"):
+            self.assertEqual(self.route("POST", ["source"], {"path": str(self.source)})[0], 200)
+        self.append_events(("cycle_heartbeat", first, "2026-01-13T18:00:15Z"))
+        with patch.object(ledger, "_now", return_value="2026-01-13T18:01:44Z"):
+            running = self.route("POST", ["refresh"], {"live": True})[1]["state"]
+            self.assertEqual(len(self.route(query={"status": ["running"]})[1]["rows"]), 1)
+        with patch.object(ledger, "_now", return_value="2026-01-13T18:01:45Z"):
+            expired = self.route("POST", ["refresh"], {"live": True})[1]["state"]
+            self.assertGreater(expired["revision"], running["revision"])
+            self.assertEqual(self.route("POST", ["refresh"], {"live": True})[1]["state"]["revision"], expired["revision"])
+            [timed_out] = self.route(query={"status": ["interrupted"]})[1]["rows"]
+            self.assertTrue(self.route(tail=[timed_out["runId"]])[1]["tracking"])
+        self.append_events(
+            ("cycle_started", second, "2026-01-13T18:02:00Z"),
+            ("cycle_interrupted", second, "2026-01-13T18:02:01Z"),
+        )
+        with patch.object(ledger, "_now", return_value="2026-01-13T18:02:02Z"), patch.object(ledger, "_MAX_ROWS", 1):
+            self.assertEqual(self.route("POST", ["refresh"], {"live": True})[0], 200)
+        interrupted = self.route(query={"status": ["interrupted"]})[1]["rows"]
+        self.assertEqual(len(interrupted), 2)
+        self.assertTrue(all(not self.route(tail=[run["runId"]])[1]["tracking"] for run in interrupted))
+        self.assertEqual(len(self.route(query={"status": ["running"]})[1]["rows"]), 0)
+
     def test_a_folder_leads_to_the_ledger_of_the_account(self):
         self.create_ledger()
         folder = self.root / "tool"
@@ -60,6 +147,104 @@ class LedgerTest(TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.route()[1]["connected"], True)
         self.assertEqual(self.route("POST", ["source"], {"path": str(folder)}, account=self.other), (422, {"error": "ledgerNotFound"}))
+
+    def test_lists_the_ledgers_found_for_the_account_and_remembers_connected_folders(self):
+        self.create_ledger()
+        self.assertEqual(self.route(tail=["sources"])[1]["candidates"], [])
+        self.route("POST", ["source"], {"path": str(self.source)})
+        [found] = self.route(tail=["sources"])[1]["candidates"]
+        self.assertEqual((found["path"], found["runCount"], found["current"]), (str(self.source.resolve()), 1, True))
+
+    def test_reads_spaced_symbols_large_cycles_and_per_cycle_event_counts(self):
+        self.create_ledger(create_events=False)
+        symbol = "Volatility 10 (1s) Index.0"
+        cycle = {"success": True, "symbol_results": {symbol: {"success": True, "market_analysis": "x" * 100_000}}}
+        with closing(sqlite3.connect(self.source)) as db, db:
+            db.execute("CREATE TABLE events(sequence INTEGER PRIMARY KEY, kind TEXT, data TEXT, created TEXT)")
+            db.executemany("INSERT INTO events VALUES(?, ?, ?, ?)", [
+                (1, "decision_validated", "{}", STAMP), (2, "broker_response", "{}", STAMP), (3, "broker_response", "{}", STAMP),
+                (4, "cycle_completed", json.dumps(cycle), STAMP)])
+        self.assertEqual(self.route("POST", ["source"], {"path": str(self.source)})[0], 200)
+        [run] = self.route()[1]["rows"]
+        self.assertEqual((run["symbols"], run["counts"]["proposals"], run["counts"]["responses"]), ([symbol], 1, 2))
+
+    def test_refresh_backfills_legacy_inference_without_changing_run_ids(self):
+        self.create_ledger()
+        with closing(sqlite3.connect(self.source)) as db, db:
+            db.executemany("INSERT INTO events VALUES(?, ?, ?, ?)", [
+                (2, "inference_started", '{"provider":"antigravity","model":"gemini-4-neon"}', STAMP),
+                (3, "inference_started", '{"provider":"antigravity","model":"gemini-4-neon"}', STAMP),
+                (4, "inference_started", '{"provider":"codex","model":"gpt-6.2-sol"}', STAMP),
+                (5, "inference_started", '{"provider":"codex","model":[]}', STAMP),
+                (6, "cycle_completed", '{"success":true}', STAMP),
+                (7, "inference_started", '{"provider":"codex","model":"future/model"}', STAMP),
+            ])
+        account_id = self.account["accountId"]
+        source_id = ledger._source_id(self.source.resolve())
+        cached_id = f"{source_id}-6"
+        self.storage.ingest_batch(account_id, "runsSource", [{
+            "id": "config", "data": {"path": str(self.source), "sourceId": source_id},
+        }], expected_revision=0, expected_account_revision=self.account["revision"], as_of=STAMP)
+        self.storage.ingest_batch(account_id, "runs", [{
+            "id": cached_id, "at": STAMP, "data": {"runId": cached_id, "sourceId": source_id},
+        }], expected_revision=0, expected_account_revision=self.account["revision"], as_of=STAMP,
+            cursor=f"{source_id}:7:0")
+
+        self.assertEqual(self.route("POST", ["refresh"], {})[0], 200)
+        detail = self.route(tail=[cached_id])[1]
+        self.assertEqual(detail["configStatus"], "partial")
+        self.assertEqual(detail["inferenceModels"], [
+            {"provider": "antigravity", "model": "gemini-4-neon"}, {"provider": "codex", "model": "gpt-6.2-sol"},
+        ])
+        self.assertIsNone(detail["configSnapshot"])
+        self.assertIsNone(detail["configChanges"])
+        self.assertEqual(self.route(tail=[f"{source_id}-1"])[1]["inferenceModels"], [])
+
+        with closing(sqlite3.connect(self.source)) as db, db:
+            db.execute("INSERT INTO events VALUES(8, 'cycle_completed', ?, ?)", ('{"success":true}', STAMP))
+        with patch.object(ledger, "_record", wraps=ledger._record) as parse:
+            self.assertEqual(self.route("POST", ["refresh"], {})[0], 200)
+            self.assertEqual(parse.call_count, 1)
+        self.assertEqual(self.route(tail=[f"{source_id}-8"])[1]["inferenceModels"], [
+            {"provider": "codex", "model": "future/model"},
+        ])
+
+    def test_snapshot_changes_compare_adjacent_cycles_across_refreshes(self):
+        self.create_ledger()
+        first = {"MAX_TOKENS": 100, "OLD_SETTING": None, "RISK": {"XAUUSD": 1}}
+        second = {"MAX_TOKENS": 200, "NEW_SETTING": None, "RISK": {"XAUUSD": 1}}
+
+        def add_cycle(sequence, values, version):
+            data = {"success": True, "config_snapshot": {"version": version, "values": values}}
+            with closing(sqlite3.connect(self.source)) as db, db:
+                db.execute("INSERT INTO events VALUES(?, 'cycle_completed', ?, ?)", (sequence, json.dumps(data), STAMP))
+
+        add_cycle(2, first, "a" * 64)
+        self.assertEqual(self.route("POST", ["source"], {"path": str(self.source)})[0], 200)
+        source_id = self.route()[1]["rows"][0]["sourceId"]
+
+        def detail(sequence):
+            return self.route(tail=[f"{source_id}-{sequence}"])[1]
+
+        self.assertIsNone(detail(2)["configChanges"])
+        add_cycle(3, second, "b" * 64)
+        add_cycle(4, second, "b" * 64)
+        add_cycle(5, {"PROVIDERS": {"generic": {"apiKey": "never-export-this"}}}, "c" * 64)
+        add_cycle(6, second, "b" * 64)
+        with patch.object(ledger, "_MAX_ROWS", 1):
+            self.assertEqual(self.route("POST", ["refresh"], {})[0], 200)
+        changed = detail(3)
+        self.assertEqual(changed["configVersion"], "b" * 64)
+        self.assertEqual(changed["configStatus"], "recorded")
+        self.assertEqual(changed["configSnapshot"], second)
+        self.assertEqual(changed["configChanges"], {
+            "MAX_TOKENS": {"before": 100, "after": 200}, "OLD_SETTING": {"before": None}, "NEW_SETTING": {"after": None},
+        })
+        self.assertEqual(detail(4)["configChanges"], {})
+        self.assertIsNone(detail(5)["configSnapshot"])
+        self.assertNotIn("never-export-this", json.dumps(self.storage.records(account_id=self.account["accountId"], source="runs")))
+        self.assertIsNone(detail(6)["configChanges"])
+        self.assertNotIn("configSnapshot", self.route()[1]["rows"][0])
 
     def test_never_accepts_an_account_from_another_ledger(self):
         self.create_ledger()

@@ -8,6 +8,8 @@ type CollapsibleSectionProps = {
   id: string;
   title: string;
   description?: ReactNode;
+  /** Shown beside the description once open, vertically centered with it. */
+  actions?: ReactNode;
   className?: string;
   children: ReactNode;
 };
@@ -50,7 +52,7 @@ export function CollapsibleSection(props: CollapsibleSectionProps) {
   return <SectionDisclosure key={`${props.scope}:${props.id}`} {...props} />;
 }
 
-function SectionDisclosure({ scope, id, title, description, className, children }: CollapsibleSectionProps) {
+function SectionDisclosure({ scope, id, title, description, actions, className, children }: CollapsibleSectionProps) {
   const [open, setOpen] = useSectionOpen(scope, id);
   return <details className={`group/cs ${className ?? ""}`} open={open}
     onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -60,8 +62,12 @@ function SectionDisclosure({ scope, id, title, description, className, children 
         <Plus size={17} className="shrink-0 group-open/cs:hidden" aria-hidden="true" />
         <Minus size={17} className="hidden shrink-0 group-open/cs:block" aria-hidden="true" />
       </span>
-      {open && description && <span className="mt-(--space-title-caption) block text-[13px] font-normal text-muted">{description}</span>}
+      {open && description && !actions && <span className="mt-(--space-title-caption) block text-[13px] font-normal text-muted">{description}</span>}
     </summary>
+    {actions && <div className="mt-(--space-title-caption) flex flex-wrap items-center justify-between gap-4">
+      <span className="text-[13px] text-muted">{description}</span>
+      {actions}
+    </div>}
     <div className="mt-(--space-heading-content)">{children}</div>
   </details>;
 }
