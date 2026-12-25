@@ -2,6 +2,8 @@
 
 A local, Windows-only app for reviewing the trading history of **MetaTrader 5 (MT5)** accounts. It reads your closed and open positions, orders and deals straight from an MT5 terminal on your own computer, stores them in a local database, and shows reports, a trade journal and per-position price paths. Nothing leaves your machine.
 
+The desktop app checks GitHub for new versions; it sends none of your data.
+
 It is **read-only**. The app never places, changes or closes an order, and a test checks that no order function is called.
 
 ## What you get
@@ -27,6 +29,10 @@ Position pages also show the price path while the position was open, time in pro
 The MT5 Python package only exists for Windows, so live broker import does not run on macOS or Linux.
 
 ## Quick start
+
+Double-click `start.cmd` to build and open the app. Close its window to stop it. To do the same by hand:
+
+On a Mac (experimental, untested), see [docs/mac.md](docs/mac.md).
 
 From the repository root, in PowerShell:
 
@@ -144,8 +150,6 @@ uv run --locked python -m unittest discover -s tests -v
 Shared controls live in `frontend/src/components` (`atoms`, `molecules`, `organisms`, `templates`). Pages compose them, and the Storybook stories cover resting and interactive states.
 
 To try the connect flow without a real terminal, use the fake MT5 harness in [tests/fake_mt5](tests/fake_mt5/README.md).
-
-On Windows, `test_signed_in_terminal_connects_and_refreshes_without_a_password` can fail with a file-lock error while cleaning up its temporary database. The failure is in cleanup, not in the code under test.
 
 ## Known limits
 

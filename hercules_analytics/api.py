@@ -240,6 +240,9 @@ class AnalyticsApi:
             if self.connections is None:
                 return 409, {"error": "Live broker access is unavailable in the fixture workspace."}
             start, end, _ = report_scope(self.storage, account, query)
+            if "to" not in query:
+                # The report default stops where the last import did; a refresh has to reach the present.
+                end = datetime.now(timezone.utc).isoformat()
             return 200, self.connections.refresh(account_id, start, end)
         if method != "GET":
             return 404, {"error": "API route not found"}

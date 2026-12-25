@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Hercules Analytics",
+  "version": "0.1.0+1",
+  "identifier": "com.danielfransix.herculesanalytics",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../payload/python": "python",
+      "../payload/app": "app"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhDOTAwNEI1OUE3MzczNzcKUldSM2MzT2F0UVNRakx6Mk5OSFNwcVVtL2J2MThLNWdlYmt3VXhqeW9US2hlYllZNFhXMC9tYnkK",
+      "endpoints": [
+        "https://github.com/danielfransix/hercules-analytics/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
+  }
+}

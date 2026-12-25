@@ -1,5 +1,7 @@
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
 
 from hercules_analytics.api import AnalyticsApi
@@ -8,6 +10,25 @@ from hercules_analytics.storage import Storage
 
 
 class AnalyticsApiTest(TestCase):
+    def test_refresh_without_an_end_date_reaches_the_present(self):
+        ends = []
+        connections = SimpleNamespace(refresh=lambda account_id, start, end: ends.append(end) or {})
+        with TemporaryDirectory() as directory:
+            storage = Storage(Path(directory) / "analytics.sqlite3")
+            account = storage.save_account("Broker-A", "1", "USD")
+            storage.ingest_batch(
+                account["accountId"], "deals", [], expected_revision=0,
+                expected_account_revision=account["revision"], as_of="2026-01-02T00:00:00Z",
+                covered_ranges=[{"from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z"}],
+            )
+            api = AnalyticsApi(storage, connections=connections)
+            path = f'/api/accounts/{account["accountId"]}/refresh'
+            before = datetime.now(timezone.utc)
+            self.assertEqual(api("POST", path, {}, {})[0], 200)
+            self.assertGreaterEqual(datetime.fromisoformat(ends[-1]), before)
+            api("POST", path, {"to": ["2026-01-05T00:00:00Z"]}, {})
+            self.assertEqual(datetime.fromisoformat(ends[-1]), datetime.fromisoformat("2026-01-05T00:00:00Z"))
+
     def test_fixture_reports_and_account_scoped_detail(self):
         with TemporaryDirectory() as directory:
             storage = Storage(Path(directory) / "analytics.sqlite3")
@@ -126,7 +147,8 @@ class PasswordFreeConnectionTest(TestCase):
             return {"status": "available", "records": [], "reasonCode": None,
                     "asOf": "2026-01-01T00:00:00Z", "account": {"server": "Demo", "login": "42", "currency": "USD"}}
 
-        with TemporaryDirectory() as folder:
+        # The background import can still hold the database when Windows tries to delete it.
+        with TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             root = Path(folder)
             storage = Storage(root / "analytics.sqlite3")
             connections = Connections(storage, root)

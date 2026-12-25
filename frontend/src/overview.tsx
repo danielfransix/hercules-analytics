@@ -683,7 +683,7 @@ function DailyNet({ days, currency, dayLabel }: { days: Point[]; currency: strin
   );
 }
 
-const compareColors = ["var(--analytics-chart-accent)", "var(--analytics-muted)", "var(--analytics-success)", "var(--analytics-danger)"];
+const compareColors = ["var(--analytics-chart-accent)", "var(--analytics-chart-secondary)", "var(--analytics-success)", "var(--analytics-danger)"];
 
 function ComparisonChart({ rows, normalized, frame, accountLabel }: {
   rows: Comparison[]; normalized: boolean; frame: Frame; accountLabel: (id: string) => string;
@@ -717,7 +717,7 @@ function ComparisonChart({ rows, normalized, frame, accountLabel }: {
     <div className="space-y-(--space-item)">
       <ul className="flex flex-wrap gap-x-[18px] gap-y-2 text-xs font-semibold" aria-label="Comparison chart accounts">
         {histories.map(({ accountId, currency, realizedNet }, index) => <li key={accountId} className="inline-flex items-center gap-[7px]">
-          <span aria-hidden="true" className="w-4 border-t-2" style={{ borderTopColor: compareColors[index], borderTopStyle: index ? "dashed" : "solid" }} />
+          <span aria-hidden="true" className="w-4 border-t-2 border-solid" style={{ borderTopColor: compareColors[index] }} />
           <span>{accountLabel(accountId)}</span><strong className={index === 0 ? "text-accent" : undefined}>{money(realizedNet, currency, true)}</strong>
         </li>)}
       </ul>
@@ -736,7 +736,7 @@ function ComparisonChart({ rows, normalized, frame, accountLabel }: {
               const path = source.completeForScope ? `M0 ${y(0)} ${steps} H760` : steps;
               return points.length === 1 && !source.completeForScope
                 ? <circle key={accountId} cx={x(points[0].at)} cy={y(Number(points[0].cumulativeNet))} r="3" fill={compareColors[index]} />
-                : <path key={accountId} d={path} stroke={compareColors[index]} strokeWidth={index ? "2" : "2.4"} strokeDasharray={index ? "6 5" : undefined} fill="none" vectorEffect="non-scaling-stroke" />;
+                : <path key={accountId} d={path} stroke={compareColors[index]} strokeWidth="2.4" fill="none" vectorEffect="non-scaling-stroke" />;
             })}
           </svg>
           {[...new Set([...ticks, 0])].map((value) => <span key={value} className="absolute right-full mr-2 -translate-y-1/2 text-[11px] whitespace-nowrap tabular-nums text-muted sm:text-xs" style={{ top: `${y(value) / 202 * 100}%` }} aria-hidden="true">{axisAmounts.format(value)}</span>)}

@@ -30,3 +30,9 @@ frontend/.storybook/storybook.lock
 .cursor/
 .opencode/
 .agents/
+
+# Desktop app build output
+desktop/payload/
+desktop/.cache/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

@@ -10,8 +10,27 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
+import sys
 from tempfile import TemporaryDirectory
+from threading import Thread
 from urllib.parse import parse_qs, urlsplit
+
+
+# Exit codes the desktop shell turns into plain messages; argparse already uses 2.
+EXIT_IN_USE, EXIT_DATABASE, EXIT_PORT = 10, 11, 12
+
+
+class InUse(ValueError):
+    pass
+
+
+class PortTaken(OSError):
+    pass
+
+
+class LocalServer(ThreadingHTTPServer):
+    # On Windows, address reuse lets a second program bind a port that is already being served.
+    allow_reuse_address = os.name != "nt"
 
 
 Api = Callable[[str, str, dict[str, list[str]], dict | None], tuple[int, object]]
@@ -93,7 +112,9 @@ class AnalyticsHandler(SimpleHTTPRequestHandler):
             if not self._same_origin(origin):
                 return self._api_error(HTTPStatus.FORBIDDEN, "Cross-origin API request")
             if route == "/api/health":
-                return self._json(HTTPStatus.OK, {"status": "ok"})
+                # The desktop shell sends a random value so it can tell its own server from another one.
+                instance = os.environ.get("HERCULES_ANALYTICS_INSTANCE")
+                return self._json(HTTPStatus.OK, {"status": "ok", **({"instance": instance} if instance else {})})
             if route == "/api/session":
                 return self._json(HTTPStatus.OK, {"token": self._token})
             return self._api_response("GET")
@@ -168,7 +189,7 @@ class AnalyticsHandler(SimpleHTTPRequestHandler):
 def make_server(dist: Path, port: int, *, api: Api | None = None) -> ThreadingHTTPServer:
     if not (dist / "index.html").is_file():
         raise FileNotFoundError("Build the frontend first with npm run build in frontend.")
-    return ThreadingHTTPServer(
+    return LocalServer(
         ("127.0.0.1", port),
         partial(AnalyticsHandler, directory=str(dist.resolve()), api=api, token=secrets.token_urlsafe(32)),
     )
@@ -190,7 +211,7 @@ def _state_access(root: Path):
 
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            raise ValueError("Stop the Hercules Analytics instance using this state directory first.") from error
+            raise InUse("Stop the Hercules Analytics instance using this state directory first.") from error
         yield lock
 
 
@@ -248,7 +269,13 @@ def _recover(root: Path, lock: Path, source: Path):
         os.link(candidate, root / candidate.name)
 
 
-def _serve(root: Path, port: int, *, fixture: Path | None = None):
+def _stop_when_input_closes(server):
+    while sys.stdin.buffer.read(4096):
+        pass
+    server.shutdown()
+
+
+def _serve(root: Path, port: int, *, fixture: Path | None = None, stop_on_stdin_close: bool = False):
     from .api import AnalyticsApi
     from .connections import Connections
     from .storage import Storage
@@ -265,8 +292,16 @@ def _serve(root: Path, port: int, *, fixture: Path | None = None):
     if connections is not None:
         for account in storage.list_accounts():
             connections.start_backfill(account["accountId"])
-    with make_server(dist, port, api=api) as server:
+    try:
+        server = make_server(dist, port, api=api)
+    except FileNotFoundError:
+        raise
+    except OSError as error:
+        raise PortTaken(f"Port {port} is already in use.") from error
+    with server:
         print(f"Hercules Analytics is available at http://127.0.0.1:{server.server_port}", flush=True)
+        if stop_on_stdin_close:
+            Thread(target=_stop_when_input_closes, args=(server,), daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -274,7 +309,7 @@ def _serve(root: Path, port: int, *, fixture: Path | None = None):
 
 
 def main():
-    from .state import adopt_legacy_state, state_directory
+    from .state import adopt_legacy_state, import_state, state_directory
 
     parser = argparse.ArgumentParser(description="Serve the built Hercules Analytics frontend.")
     parser.add_argument("--port", type=int, default=8765)
@@ -282,6 +317,8 @@ def main():
     mode.add_argument("--fixture", type=Path, help="Open a synthetic fixture in temporary state")
     mode.add_argument("--backup", type=Path, help="Back up saved analytics state to a new file while the app is stopped")
     mode.add_argument("--restore", type=Path, help="Restore an analytics backup into a fresh state directory")
+    mode.add_argument("--import-from", type=Path, help="Copy data from another data folder into an empty state directory")
+    parser.add_argument("--stop-on-stdin-close", action="store_true", help="Stop when standard input closes (desktop app)")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
@@ -296,6 +333,10 @@ def main():
             print(f"Moved the analytics database into {root}.", flush=True)
         database = root / "analytics.sqlite3"
         with _state_access(root) as lock:
+            if args.import_from:
+                import_state(args.import_from, root, _state_access)
+                print(f"Imported analytics data into {root}.")
+                return
             if args.restore:
                 _recover(root, lock, args.restore)
                 print(f"Restored analytics into {root}. Re-enter credentials when reconnecting accounts.")
@@ -306,8 +347,14 @@ def main():
                 backup = _backup(database, args.backup)
                 print(f"Saved analytics backup to {backup}.")
                 return
-            _serve(root, args.port)
-    except (OSError, ValueError, sqlite3.DatabaseError) as error:
+            _serve(root, args.port, stop_on_stdin_close=args.stop_on_stdin_close)
+    except InUse as error:
+        parser.exit(EXIT_IN_USE, f"{error}\n")
+    except PortTaken as error:
+        parser.exit(EXIT_PORT, f"{error}\n")
+    except sqlite3.DatabaseError as error:
+        parser.exit(EXIT_DATABASE, f"{error}\n")
+    except (OSError, ValueError) as error:
         parser.error(str(error))
 
 

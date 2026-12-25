@@ -30,6 +30,26 @@ def state_directory():
     return project_data_directory()
 
 
+def import_state(source: Path, root: Path, guard):
+    """Copy another data folder into an empty state directory. The source is left as it was."""
+    source = source.resolve(strict=True)
+    old, new = source / "analytics.sqlite3", root / "analytics.sqlite3"
+    if not old.is_file():
+        raise ValueError("That folder has no Hercules Analytics database.")
+    if new.exists():
+        raise ValueError("This app already has data. Import works only before the first use.")
+    with guard(source):
+        for name in ("secrets", "terminals"):
+            if (source / name).is_dir():
+                shutil.copytree(source / name, root / name, dirs_exist_ok=True)
+        # The database goes last and atomically, so an interrupted import can simply be run again.
+        partial = root / "analytics.sqlite3.importing"
+        partial.unlink(missing_ok=True)
+        with closing(sqlite3.connect(old)) as src, closing(sqlite3.connect(partial)) as dst:
+            src.backup(dst)
+        partial.replace(new)
+
+
 def adopt_legacy_state(root: Path, guard) -> bool:
     """Move an existing database from the old location into the project's data folder, once.
 

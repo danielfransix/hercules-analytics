@@ -433,15 +433,17 @@ function Calendar({ selected, bounds, kind, rows, notes, currency, zone, select 
     const key = date.toISOString().slice(0, kind === "month" ? 7 : 10);
     return { key, label: kind === "month" ? calendarLabel(key, { month: "long" }) : kind === "week" ? calendarLabel(key, { weekday: "short", day: "numeric" }) : date.getUTCDate() };
   });
-  return <div role="group" aria-label={`${kind} calendar`} className={`grid ${kind === "month" ? "grid-cols-2 gap-2" : "grid-cols-7 gap-[5px]"}`}>
+  const columns = kind === "week" ? "min-w-0 grid-cols-[repeat(7,minmax(max-content,1fr))] gap-[5px] overflow-x-auto"
+    : kind === "month" ? "grid-cols-2 gap-2" : "grid-cols-7 gap-[5px]";
+  return <div role="group" aria-label={`${kind} calendar`} tabIndex={kind === "week" ? 0 : undefined} className={`grid ${columns}`}>
     {kind === "day" && ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => <span key={day} className="p-1.5 text-xs text-muted">{day}</span>)}
     {kind === "day" && Array.from({ length: (first.getUTCDay() + 6) % 7 }, (_, index) => <span key={`blank-${index}`} aria-hidden="true" />)}
     {dates.map(({ label, key }) => {
       const net = byDay.get(key);
       const hasNote = noted.has(`${key}@${zone}`);
       const tone = net === undefined || Number(net) === 0 ? "bg-inset" : Number(net) > 0 ? "bg-accent/10 text-accent" : "bg-danger/10 text-danger";
-      const styles = `grid min-h-[88px] min-w-0 content-between justify-items-start gap-1 rounded-lg border p-[18px] text-left text-xs ${key === selected ? "border-accent" : "border-transparent"} ${tone}`;
-      const values = <><span className="flex items-center gap-1 font-semibold">{label}{hasNote && <span aria-hidden="true" className="h-1 w-1 rounded-full bg-accent" />}</span>{net !== undefined && <span title={money(net, currency)} className="max-w-full truncate tabular-nums">{tileMoney(net, currency)}</span>}</>;
+      const styles = `grid min-h-[88px] min-w-0 content-between justify-items-start gap-1 rounded-lg border text-left text-xs ${kind === "week" ? "px-3 py-[18px]" : "p-[18px]"} ${key === selected ? "border-accent" : "border-transparent"} ${tone}`;
+      const values = <><span className={`flex items-center gap-1 font-semibold${kind === "week" ? " whitespace-nowrap" : ""}`}>{label}{hasNote && <span aria-hidden="true" className="h-1 w-1 shrink-0 rounded-full bg-accent" />}</span>{net !== undefined && <span title={money(net, currency)} className={kind === "week" ? "whitespace-nowrap tabular-nums" : "max-w-full truncate tabular-nums"}>{tileMoney(net, currency)}</span>}</>;
       return kind === "week" ? <div key={key} className={styles}>{values}</div> : <button type="button" key={key} aria-pressed={key === selected} aria-label={`${key}${net === undefined ? "" : `, net ${net} ${currency}`}${hasNote ? ", has note" : ""}`} className={styles} onClick={() => select(key)}>{values}</button>;
     })}
   </div>;
@@ -751,10 +753,14 @@ export function Settings(props: RouteProps) {
     {settings.data && <PreferencesForm key={`preferences-${account.accountId}`} initial={settings.data} accountId={account.accountId} onSaved={props.reloadAccounts} />}
     {sessions.error && <p className="ha-error" role="alert">{sessions.error}</p>}
     {sessions.data && <SessionsForm key={`sessions-${account.accountId}`} data={sessions.data} account={account} />}
-    <SettingsSection id="settings-advanced" heading="Advanced"><div className={settingsBody}>
+    {"herculesDesktop" in window ? <SettingsSection id="settings-updates" heading="Updates"><div className={settingsBody}>
+      <p className="text-xs text-muted">New versions download on their own and install when you close the app.</p>
+      {/* The desktop app catches this address and checks; the page itself has no native access. */}
+      <div><Button type="button" variant="secondary" onClick={() => window.location.assign("/__desktop/check-updates")}>Check for updates</Button></div>
+    </div></SettingsSection> : <SettingsSection id="settings-advanced" heading="Advanced"><div className={settingsBody}>
       <Field label="Current local port" className="w-full sm:w-1/2"><Input value={window.location.port || "80"} readOnly /></Field>
       <p className="text-xs text-muted">Restart the launcher with a different port to change it.</p>
       <code className="w-fit rounded bg-inset px-2 py-1 text-sm">uv run --locked python -m hercules_analytics --port 8765</code>
-    </div></SettingsSection>
+    </div></SettingsSection>}
   </section>;
 }

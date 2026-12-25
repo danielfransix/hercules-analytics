@@ -29,6 +29,7 @@ body {
   --analytics-inset: light-dark(var(--color-zinc-50), #0c0c0c);
   --analytics-accent: light-dark(var(--color-blue-700), var(--color-blue-300));
   --analytics-chart-accent: var(--color-blue-600);
+  --analytics-chart-secondary: light-dark(var(--color-amber-700), var(--color-amber-400));
   --analytics-accent-bg: light-dark(#eaf0ff, #1d2c47);
   --analytics-danger: light-dark(var(--color-rose-700), var(--color-rose-300));
   --analytics-success: light-dark(var(--color-emerald-700), var(--color-emerald-300));
