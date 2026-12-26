@@ -16,6 +16,13 @@ npm.cmd --prefix desktop run build
 
 The installer is written to `desktop/src-tauri/target/release/bundle/nsis/`.
 
+## Desktop settings
+
+- **Data and backups** contains Back up, Restore backup, and Import existing data.
+- **Desktop app** shows the installed version and contains Check for updates, Open log folder, and Quit.
+- On the welcome screen, **Data and updates** opens these controls before you connect an account.
+- If the app cannot start, **Recovery options** offers access to logs and, when the data is available to replace, restore or import.
+
 ## Where an installed app keeps things
 
 - Data: `%LOCALAPPDATA%\HerculesAnalyticsData`

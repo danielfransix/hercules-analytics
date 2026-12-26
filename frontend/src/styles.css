@@ -12,10 +12,12 @@
 :root {
   color-scheme: light dark;
   --analytics-workspace: light-dark(var(--color-zinc-100), #181818);
-  --analytics-panel: light-dark(var(--color-white), #101010);
+  --analytics-panel: light-dark(var(--color-white), #000);
   --analytics-text: light-dark(var(--color-slate-950), #f5f5f5);
   --analytics-muted: light-dark(var(--color-slate-600), #c4c4c4);
-  --analytics-divider: light-dark(var(--color-slate-200), #353535);
+  --analytics-divider: light-dark(var(--color-slate-200), rgb(255 255 255 / 8%));
+  --analytics-control-tint: rgb(255 255 255 / 5%);
+  --analytics-control-border: light-dark(var(--color-slate-200), var(--analytics-control-tint));
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -25,11 +27,19 @@ body {
   @apply bg-workspace font-sans text-foreground;
 }
 
+/* No elastic bounce past the top or bottom: the desktop window should feel like an app, not a web page. */
+html,
+body,
+body * {
+  overscroll-behavior: none;
+}
+
 :root {
-  --analytics-inset: light-dark(var(--color-zinc-50), #0c0c0c);
+  --analytics-inset: light-dark(rgb(0 0 0 / 3%), var(--analytics-control-tint));
   --analytics-accent: light-dark(var(--color-blue-700), var(--color-blue-300));
   --analytics-chart-accent: var(--color-blue-600);
   --analytics-chart-secondary: light-dark(var(--color-amber-700), var(--color-amber-400));
+  --analytics-chart-grid: light-dark(var(--analytics-muted), var(--analytics-divider));
   --analytics-accent-bg: light-dark(#eaf0ff, #1d2c47);
   --analytics-danger: light-dark(var(--color-rose-700), var(--color-rose-300));
   --analytics-success: light-dark(var(--color-emerald-700), var(--color-emerald-300));
@@ -44,11 +54,13 @@ body {
 
 
 .analytics-shell { --content-inset: 1.5rem; min-height: 100dvh; display: grid; grid-template-columns: 72px minmax(0, 1fr); background: var(--analytics-panel); }
-.sidebar { position: sticky; top: 0; z-index: 6; height: 100dvh; display: flex; flex-direction: column; align-items: center; padding: 31px 10px 16px; }
+.analytics-shell-tabbed { --workspace-tabs-height: 48px; grid-template-rows: var(--workspace-tabs-height) minmax(0, 1fr); }
+.analytics-window-tabs { position: sticky; top: 0; z-index: 30; grid-column: 1 / -1; min-width: 0; }
+.sidebar { position: sticky; top: var(--workspace-tabs-height, 0px); z-index: 6; height: calc(100dvh - var(--workspace-tabs-height, 0px)); display: flex; flex-direction: column; align-items: center; padding: 31px 10px 16px; }
 .brand-icon { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px; color: #fff; background: light-dark(var(--color-slate-950), #303030); }
 .sidebar nav { display: grid; gap: 8px; margin-top: clamp(1.25rem, 6vh, 3.125rem); }
 .rail-item { position: relative; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 9px; color: var(--analytics-muted); cursor: pointer; }
-.rail-item:hover { color: var(--analytics-text); background: var(--analytics-inset); }
+.rail-item:hover { color: var(--analytics-text); }
 .rail-item[aria-current="page"] { color: var(--analytics-accent); }
 .rail-item[aria-disabled="true"] { cursor: default; }
 .rail-tooltip { pointer-events: none; position: absolute; left: calc(100% + 6px); padding: 5px 8px; border: 1px solid var(--analytics-divider); border-radius: 6px; background: var(--analytics-panel); color: var(--analytics-text); white-space: nowrap; font-size: 12px; font-weight: 600; opacity: 0; }
@@ -57,7 +69,7 @@ body {
 .rail-help[open] .rail-tooltip { display: none; }
 .rail-help p { position: absolute; left: calc(100% + 6px); bottom: 0; width: min(17rem, 70vw); padding: 12px; background: var(--analytics-panel); border: 1px solid var(--analytics-divider); border-radius: 8px; font-size: 12px; }
 .analytics-workspace { min-width: 0; border-left: 1px solid transparent; background: linear-gradient(var(--analytics-divider), var(--analytics-divider)) left center / 1px calc(100% - 24px) no-repeat border-box; }
-.scope-bar { position: sticky; top: 0; z-index: 20; padding: var(--content-inset); display: flex; gap: 0.75rem 1.5rem; flex-wrap: wrap; align-items: center; justify-content: space-between; background: linear-gradient(var(--analytics-divider), var(--analytics-divider)) center bottom / calc(100% - 2 * var(--content-inset)) 1px no-repeat, var(--analytics-panel); font-size: 12px; font-weight: 600; }
+.scope-bar { position: sticky; top: var(--workspace-tabs-height, 0px); z-index: 20; padding: var(--content-inset); display: flex; gap: 0.75rem 1.5rem; flex-wrap: wrap; align-items: center; justify-content: space-between; background: linear-gradient(var(--analytics-divider), var(--analytics-divider)) center bottom / calc(100% - 2 * var(--content-inset)) 1px no-repeat, var(--analytics-panel); font-size: 12px; font-weight: 600; }
 .scope-context, .scope-actions { min-width: 0; display: flex; align-items: center; gap: 12px; }
 .scope-context { flex: 1 1 12rem; flex-wrap: wrap; }
 .scope-summary { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -73,12 +85,12 @@ body {
 .scope-menu-end .scope-popover { right: 0; left: auto; min-width: 9rem; }
 .scope-account-dropdown { flex: 0 1 20rem; min-width: 0; }
 .scope-date { position: relative; flex: 0 1 14rem; min-width: 10rem; }
-.ha-button, .ha-icon-button { display: inline-flex; gap: 0.45rem; align-items: center; justify-content: center; min-height: 40px; padding: 0.4rem 0.7rem; border: 1px solid var(--analytics-divider); border-radius: 0.5rem; background: var(--analytics-panel); color: var(--analytics-text); font-weight: 580; font-size: 0.875rem; cursor: pointer; }
+.ha-button, .ha-icon-button { display: inline-flex; gap: 0.45rem; align-items: center; justify-content: center; min-height: 40px; padding: 0.4rem 0.7rem; border: 1px solid var(--analytics-control-border); border-radius: 0.5rem; background: light-dark(var(--analytics-panel), var(--analytics-control-tint)); color: var(--analytics-text); font-weight: 580; font-size: 0.875rem; cursor: pointer; }
 .ha-icon-button { width: 2.45rem; padding: 0; }
-.ha-button:hover, .ha-icon-button:hover { background: var(--analytics-inset); border-color: color-mix(in srgb, var(--analytics-text) 35%, var(--analytics-divider)); }
+.ha-button:hover, .ha-icon-button:hover { background: light-dark(var(--analytics-inset), rgb(255 255 255 / 10%)); border-color: light-dark(color-mix(in srgb, var(--analytics-text) 35%, var(--analytics-divider)), rgb(255 255 255 / 20%)); }
 .ha-primary { background: #245bd1; color: white; border-color: transparent; }
 .ha-primary:hover { background: #1e4ab0; border-color: transparent; }
-.ha-button:disabled:hover, .ha-icon-button:disabled:hover { border-color: var(--analytics-divider); }
+.ha-button:disabled:hover, .ha-icon-button:disabled:hover { border-color: var(--analytics-control-border); }
 .ha-button:disabled, .ha-icon-button:disabled, .ha-link:disabled { cursor: not-allowed; opacity: 0.65; }
 .ha-link { display: inline-flex; align-items: center; gap: 0.35rem; text-align: left; color: var(--analytics-accent); cursor: pointer; font-weight: 600; }
 .ha-link { transition: gap 150ms ease; }
@@ -93,14 +105,14 @@ table :is(th, td) .ha-link:hover:not(:disabled) { color: var(--analytics-accent)
 .scope-bar .status-chip.status-good { color: var(--analytics-muted); }
 .scope-bar .status-good .status-dot { background: light-dark(var(--color-green-600), var(--color-green-400)); }
 .ha-field, .connection-form label:not(.checkbox-field) { display: grid; min-width: 0; gap: var(--space-tight); font-weight: 570; font-size: 0.875rem; }
-.ha-input { min-width: 0; min-height: 40px; padding: 0.45rem 0.65rem; background: transparent; color: var(--analytics-text); border: 1px solid var(--analytics-divider); border-radius: 8px; font-size: 14px; }
+.ha-input { min-width: 0; min-height: 40px; padding: 0.45rem 0.65rem; background: light-dark(transparent, var(--analytics-control-tint)); color: var(--analytics-text); border: 1px solid var(--analytics-control-border); border-radius: 8px; font-size: 14px; }
 .ha-input::placeholder { color: var(--analytics-muted); }
 .ha-temporal-input { position: relative; display: block; min-width: 0; }
 .ha-temporal-input > span { display: none; position: absolute; inset-inline: 0.65rem 2rem; top: 50%; translate: 0 -50%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--analytics-muted); font-size: 14px; font-weight: 400; pointer-events: none; }
 .ha-temporal-input[data-empty] > input:not(:focus) { color: transparent; }
 .ha-temporal-input[data-empty] > input:not(:focus) + span { display: block; }
 .ha-dropdown { display: inline-flex; align-items: stretch; min-width: 0; max-width: 100%; min-height: 36px; border: 0; padding: 0; border-radius: 8px; background: transparent; color: var(--analytics-text); font-size: 12px; font-weight: 600; text-align: start; cursor: pointer; }
-.ha-dropdown-outlined { min-height: 40px; border: 1px solid var(--analytics-divider); }
+.ha-dropdown-outlined { min-height: 40px; border: 1px solid var(--analytics-control-border); background: light-dark(transparent, var(--analytics-control-tint)); }
 .ha-dropdown-heading { font-size: 20px; }
 .ha-dropdown:disabled { opacity: 0.6; cursor: not-allowed; }
 .ha-dropdown-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -108,7 +120,7 @@ table :is(th, td) .ha-link:hover:not(:disabled) { color: var(--analytics-accent)
 .ha-dropdown-outlined > .ha-dropdown-value { padding-inline: 10px; }
 .ha-dropdown-icon { display: grid; place-items: center; flex: none; width: 22px; }
 .ha-dropdown-outlined .ha-dropdown-icon { width: 30px; background: linear-gradient(var(--analytics-divider), var(--analytics-divider)) left center / 1px 18px no-repeat; }
-.ha-dropdown-menu { z-index: 100; width: max-content; padding: 4px; overflow: hidden; border: 1px solid var(--analytics-divider); border-radius: 10px; background: var(--analytics-panel); color: var(--analytics-text); box-shadow: 0 8px 24px rgb(15 23 42 / 12%); font: 600 12px / 1.4 "Elms Sans Variable", system-ui, sans-serif; }
+.ha-dropdown-menu { z-index: 100; width: max-content; padding: 4px; overflow: hidden; border: 1px solid var(--analytics-control-border); border-radius: 10px; background: var(--analytics-panel); color: var(--analytics-text); box-shadow: 0 8px 24px rgb(15 23 42 / 12%); font: 600 12px / 1.4 "Elms Sans Variable", system-ui, sans-serif; }
 .ha-dropdown-option { display: grid; grid-template-columns: minmax(0, 1fr) 14px; align-items: center; gap: 12px; min-height: 36px; padding: 6px 10px; border-radius: 6px; outline: none; cursor: pointer; }
 .ha-dropdown-option[data-highlighted] { background: var(--analytics-inset); outline: 2px solid var(--analytics-accent); outline-offset: -2px; }
 .ha-dropdown-option[data-state="checked"] { color: var(--analytics-accent); }
@@ -121,7 +133,7 @@ table :is(th, td) .ha-link:hover:not(:disabled) { color: var(--analytics-accent)
 .ha-segments { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; width: fit-content; padding: 4px; border-radius: 10px; background: var(--analytics-track); }
 .ha-segment { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; color: light-dark(var(--color-slate-700), #d4d4d4); font-size: 12px; font-weight: 600; text-align: center; cursor: pointer; }
 .ha-segment:hover { color: var(--analytics-text); }
-.ha-segment[aria-current="page"], .ha-segment[aria-pressed="true"] { border-color: light-dark(#dcdce0, #3a3a3a); background: var(--analytics-panel); color: var(--analytics-text); }
+.ha-segment[aria-current="page"], .ha-segment[aria-pressed="true"] { border-color: light-dark(#dcdce0, rgb(255 255 255 / 22%)); background: light-dark(var(--analytics-panel), rgb(255 255 255 / 5%)); color: var(--analytics-text); }
 .ha-segment:disabled { opacity: 0.6; cursor: not-allowed; }
 .workspace-notice { color: var(--analytics-muted); margin-inline: var(--content-inset); border-bottom: 1px solid var(--analytics-divider); padding-block: 0.6rem; font-size: 0.75rem; }
 .workspace-notice strong { color: var(--analytics-text); }
@@ -130,6 +142,7 @@ table :is(th, td) .ha-link:hover:not(:disabled) { color: var(--analytics-accent)
 .workspace-content:focus { outline: none; }
 .skip-link { position: fixed; left: 1rem; top: -5rem; z-index: 3; background: var(--analytics-panel); color: var(--analytics-accent); padding: 0.8rem 1rem; }
 .skip-link:focus { top: 1rem; }
+.ha-chart-readout { background: light-dark(var(--analytics-inset), var(--analytics-panel)); }
 :focus-visible { outline: 2px solid var(--analytics-accent); outline-offset: 2px; }
 .shell-splash { display: grid; justify-items: start; gap: 0.75rem; max-width: 43rem; margin: clamp(3rem, 16vh, 10rem) auto; padding: 1.5rem; }
 .shell-splash h1, .onboarding h1 { font-size: clamp(1.85rem, 4vw, 2.65rem); font-weight: 650; letter-spacing: -0.04em; line-height: 1.1; }
@@ -173,15 +186,15 @@ table :is(th, td) .ha-link:hover:not(:disabled) { color: var(--analytics-accent)
   .scope-actions { flex-wrap: wrap; justify-content: flex-end; }
 }
 
-.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 0.55); }
-.modal-panel { position: relative; width: min(860px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; border-radius: 12px; background: var(--analytics-panel); color: inherit; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: light-dark(rgb(15 23 42 / 0.48), rgb(0 0 0 / 0.72)); backdrop-filter: blur(8px); }
+.modal-panel { position: relative; width: min(860px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; border-radius: 12px; background: var(--analytics-panel); color: inherit; border: 1px solid light-dark(var(--analytics-divider), rgb(255 255 255 / 14%)); box-shadow: light-dark(0 24px 64px rgb(15 23 42 / 0.18), 0 24px 72px rgb(0 0 0 / 0.85)); }
 
 /* One type scale for every control: buttons and links 14px/600, fields and dropdowns 14px/500. */
 .ha-button, .ha-icon-button, .ha-link, .ha-segment, .scope-menu summary { font-size: 14px; font-weight: 600; }
 .ha-input, .ha-dropdown:not(.ha-dropdown-heading), .ha-dropdown-option { font-size: 14px; font-weight: 500; }
 
 .ha-combobox { position: relative; min-width: 0; }
-.ha-combobox-field { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-inline: 12px; border: 1px solid var(--analytics-divider); border-radius: 8px; background: transparent; }
+.ha-combobox-field { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-inline: 12px; border: 1px solid var(--analytics-control-border); border-radius: 8px; background: light-dark(transparent, var(--analytics-control-tint)); }
 .ha-combobox-field:focus-within { border-color: var(--analytics-accent); }
 .ha-combobox-input { flex: 1 1 auto; min-width: 0; background: transparent; color: var(--analytics-text); outline: none; font-size: 14px; font-weight: 500; }
 .ha-combobox-input::placeholder { color: var(--analytics-muted); }
@@ -195,19 +208,25 @@ table :is(th, td) .ha-link:hover:not(:disabled) { color: var(--analytics-accent)
 .ha-tooltip { position: fixed; z-index: 200; width: max-content; max-width: min(18rem, calc(100% - 24px)); overflow-wrap: anywhere; padding: 6px 10px; border-radius: 8px; background: light-dark(var(--color-slate-900), #f5f5f5); color: light-dark(#fff, #111); font-size: 12px; font-weight: 500; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
 
 .modal-side { place-items: stretch end; padding: 8px; }
-.modal-side .modal-panel { width: min(560px, 100%); max-width: none; height: calc(100dvh - 16px); max-height: none; animation: modal-side-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.modal-side .modal-panel { width: min(760px, 100%); max-width: none; height: calc(100dvh - 16px); max-height: none; animation: modal-side-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes modal-side-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .modal-side .modal-panel { animation: none; } }
 
 /* One header track for every table, so tables are easy to spot and read the same everywhere. */
-:root { --analytics-track: light-dark(#ececef, #222); }
+:root { --analytics-track: light-dark(rgb(0 0 0 / 3%), var(--analytics-control-tint)); }
+table thead.bg-inset { background: light-dark(var(--analytics-inset), transparent); }
 table thead th { background: var(--analytics-track); color: var(--analytics-text); font-size: 12px; font-weight: 600; padding-block: 10px; }
 table thead th:first-child { border-radius: 8px 0 0 8px; }
 table thead th:last-child { border-radius: 0 8px 8px 0; }
 table :is(th, td) { padding-inline: 12px; }
+table tbody td, table tbody td .ha-link { font-size: 12px; }
 
 /* Divider rule: a table's last row never carries a divider, so it cannot stack with the next section's top rule. */
 table tbody tr:last-child > * { border-bottom-width: 0; }
+
+/* A faint fill across the row under the pointer, so the eye stays on the right one. */
+table tbody tr:hover > * { background-color: light-dark(color-mix(in srgb, currentColor 5%, transparent), transparent); }
+table tbody tr:hover:not(.bg-inset) { background-color: light-dark(transparent, var(--analytics-track)); }
 
 .ha-toast { position: fixed; right: 16px; bottom: 16px; z-index: 300; display: flex; align-items: center; gap: 12px; max-width: min(26rem, calc(100vw - 32px)); padding: 10px 10px 10px 16px; border-radius: 10px; background: light-dark(var(--color-slate-900), #f5f5f5); color: light-dark(#fff, #111); font-size: 14px; font-weight: 500; box-shadow: 0 8px 28px rgb(0 0 0 / 0.3); animation: toast-in 180ms ease-out; }
 .ha-toast-error { background: light-dark(var(--color-rose-800), var(--color-rose-200)); }
@@ -226,10 +245,10 @@ table thead, table thead tr, table thead th { border-bottom: 0; border-top: 0; b
   --space-heading-content: 24px; /* a section heading to its content */
   --space-section: 48px;         /* between major sections */
   --space-section-half: calc(var(--space-section) / 2);
-  --space-page: 64px;            /* page title block to the first section */
-  --space-page-top: 48px;        /* top bar to page title */
+  --space-page-title: 24px;      /* above and below the page title block */
+  --space-page-end: 64px;        /* space after the last page section */
 }
-.workspace-content { padding-top: var(--space-page-top); padding-bottom: var(--space-page); }
+.workspace-content { padding-top: var(--space-page-title); padding-bottom: var(--space-page-end); }
 .ha-stack { display: grid; gap: var(--space-item); }
 .ha-stack-tight { display: grid; gap: var(--space-tight); }
 .ha-section { padding-block: var(--space-section-half); }
@@ -247,3 +266,53 @@ table thead, table thead tr, table thead th { border-bottom: 0; border-top: 0; b
 @media (max-width: 420px) { .analytics-embed { --content-inset: 1rem; } }
 
 .analytics-embed[data-first] { padding-left: 0; }
+
+.setup-shell { min-height: 100dvh; background: var(--analytics-panel); }
+.setup-brand { display: flex; align-items: center; gap: 12px; padding: 24px 36px; background: linear-gradient(var(--analytics-divider), var(--analytics-divider)) center bottom / calc(100% - 72px) 1px no-repeat; font-size: 16px; font-weight: 650; }
+.setup-welcome { position: relative; display: grid; grid-template-columns: minmax(0, 42%); align-items: center; min-height: calc(100dvh - 82px); padding: 48px 0 48px clamp(32px, 5vw, 72px); overflow: clip; }
+.setup-welcome-visual { position: absolute; inset: 15% 0 0 46%; }
+.setup-welcome-visual img { position: absolute; top: 0; left: 0; width: 120%; height: 120%; max-width: none; object-fit: cover; object-position: top left; }
+.setup-welcome-copy { display: grid; justify-items: start; gap: 22px; max-width: 475px; }
+.setup-heading { display: grid; gap: 10px; }
+.setup-heading h1 { font-size: clamp(30px, 4.1vw, 44px); line-height: 1.1; letter-spacing: -0.035em; font-weight: 700; }
+.setup-heading p { font-size: 15px; color: var(--analytics-muted); line-height: 1.55; }
+.setup-welcome-copy .setup-heading p { font-size: 17px; }
+.setup-grid { display: grid; grid-template-columns: minmax(215px, 1fr) minmax(0, 3.4fr); min-height: max(698px, calc(100dvh - 82px)); }
+.setup-progress { padding: 44px 32px; background: linear-gradient(var(--analytics-divider), var(--analytics-divider)) right center / 1px calc(100% - 24px) no-repeat; }
+.setup-progress h2 { margin-bottom: 22px; font-size: 16px; font-weight: 600; }
+.setup-progress ol { display: grid; gap: 24px; }
+.setup-progress li { position: relative; display: flex; align-items: center; gap: 12px; min-height: 32px; color: var(--analytics-muted); font-size: 14px; font-weight: 550; }
+.setup-progress li:not(:last-child)::after { content: ""; position: absolute; left: 15px; top: 36px; width: 1px; height: 16px; background: var(--analytics-divider); }
+.setup-node { display: grid; flex: 0 0 auto; width: 32px; height: 32px; place-items: center; border: 1px solid var(--analytics-divider); border-radius: 50%; }
+.setup-progress li[aria-current="step"] { color: var(--analytics-accent); font-weight: 700; }
+.setup-progress li.setup-complete { color: var(--analytics-text); }
+.setup-progress li:is([aria-current="step"], .setup-complete) .setup-node { border-color: var(--analytics-accent); color: var(--analytics-accent); }
+.setup-progress li[aria-current="step"] .setup-node { background: var(--analytics-accent-bg); }
+.setup-main { display: grid; align-content: start; gap: 28px; width: min(100%, 920px); min-width: 0; padding: 42px 56px 50px; }
+.setup-form fieldset { gap: 20px; }
+.setup-form .setup-fields { display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.setup-form .ha-field > input, .setup-form #investor-password, .setup-form .ha-combobox-field { min-height: 44px; }
+.setup-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.setup-finish { padding-top: 16px; border-top: 1px solid var(--analytics-divider); }
+.setup-preview { display: grid; place-items: center; height: 260px; padding: 10px; overflow: hidden; border: 1px solid var(--analytics-divider); border-radius: 10px; background: var(--analytics-inset); }
+.setup-preview img { max-width: 100%; max-height: 238px; object-fit: contain; }
+
+@media (max-width: 760px) {
+  .setup-brand { padding: 16px 20px; background-size: calc(100% - 40px) 1px; }
+  .setup-grid, .setup-welcome { grid-template-columns: 100%; }
+  .setup-grid { min-height: 0; }
+  .setup-welcome { grid-template-rows: auto minmax(180px, 1fr); align-items: start; gap: 28px; min-height: calc(100dvh - 66px); padding: 32px 0 0 20px; }
+  .setup-welcome-copy { padding-right: 20px; }
+  .setup-welcome-visual { position: relative; inset: auto; height: 100%; }
+  .setup-progress { padding: 16px 20px; background-position: center bottom; background-size: calc(100% - 40px) 1px; }
+  .setup-progress h2 { margin-bottom: 10px; }
+  .setup-progress ol { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .setup-progress li { flex-direction: column; align-items: flex-start; gap: 6px; font-size: 12px; }
+  .setup-progress li:not(:last-child)::after { display: none; }
+  .setup-main { padding: 24px 20px 32px; }
+}
+@media (max-width: 480px) {
+  .setup-form .setup-fields { grid-template-columns: 100%; }
+  .setup-preview { height: 172px; }
+  .setup-preview img { max-height: 150px; }
+}

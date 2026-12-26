@@ -575,6 +575,51 @@ class Storage:
             )
             return [{"id": row["id"], "at": row["at"], "data": json.loads(row["data"])} for row in rows]
 
+    def note_reference_evidence(self, account_id: str, search: str, position_deal_types: set[int], limit: int) -> tuple[dict, list[dict]]:
+        """Read lifecycle evidence only for the matching tickets."""
+        with self._connect() as db:
+            db.execute("BEGIN")
+            states = {
+                source: _source(source, self._source_row(db, account_id, source))
+                for source in ("deals", "livePositions")
+            }
+            rows = db.execute(
+                """WITH candidates AS (
+                    SELECT
+                        CASE source WHEN 'deals' THEN CAST(json_extract(data, '$.position_id') AS TEXT) ELSE id END AS ticket,
+                        CASE WHEN source IN ('deals', 'livePositions') THEN 'position' ELSE 'order' END AS kind,
+                        json_extract(data, '$.symbol') AS symbol,
+                        at
+                    FROM records
+                    WHERE account_id = :account AND (
+                        source IN ('orders', 'liveOrders', 'livePositions')
+                        OR (source = 'deals' AND json_extract(data, '$.type') IN (SELECT value FROM json_each(:deal_types)))
+                    )
+                ), selected AS (
+                    SELECT ticket, kind, max(at) AS recent
+                    FROM candidates
+                    WHERE ticket IS NOT NULL AND ticket != '0'
+                        AND (:search = '' OR instr(ticket, :search) > 0 OR instr(lower(symbol), :search) > 0)
+                    GROUP BY ticket, kind
+                    ORDER BY ticket = :search DESC, recent DESC, length(ticket) DESC, ticket DESC, kind
+                    LIMIT :limit
+                )
+                SELECT source, id, at, data
+                FROM records
+                WHERE account_id = :account AND (
+                    (source = 'deals' AND CAST(json_extract(data, '$.position_id') AS TEXT) IN (
+                        SELECT ticket FROM selected WHERE kind = 'position'
+                    ))
+                    OR (source = 'livePositions' AND id IN (SELECT ticket FROM selected WHERE kind = 'position'))
+                    OR (source IN ('orders', 'liveOrders') AND id IN (SELECT ticket FROM selected WHERE kind = 'order'))
+                )""",
+                {"account": account_id, "search": search, "deal_types": _json(sorted(position_deal_types)), "limit": limit},
+            )
+            return states, [
+                {"source": row["source"], "id": row["id"], "at": row["at"], "data": json.loads(row["data"])}
+                for row in rows
+            ]
+
     def _tick_records(self, account_id, symbol, start, end, limit, before):
         """Quotes as records, newest first, shaped like every other source: id, time and the two prices."""
         if before is not None:

@@ -204,7 +204,7 @@ function BrokerLinks({ links, account, search }: { links?: Link[]; account: Rout
 function SymbolOutcomes({ run }: { run: Run }) {
   if (!run.symbols?.length) return null;
   return <CollapsibleSection scope="run" id="symbol-outcomes" title="Symbol outcomes">
-    <div className="max-w-full overflow-x-auto">
+    <ScrollTable>
       <table className="w-full">
         <caption className="sr-only">Recorded outcomes by symbol</caption>
         <thead className="bg-inset text-muted"><tr>{["Symbol", "Outcome", "Proposals", "Sent", "Responses", "Filled volume (lots)", "Evidence"].map(label =>
@@ -224,7 +224,7 @@ function SymbolOutcomes({ run }: { run: Run }) {
           </tr>;
         })}</tbody>
       </table>
-    </div>
+    </ScrollTable>
   </CollapsibleSection>;
 }
 
@@ -329,7 +329,7 @@ function RunConfig({ run }: { run: Run }) {
     </div>
     <details className="grid min-w-0">
       <summary className="w-fit cursor-pointer font-semibold">Full settings</summary>
-      <pre className="mt-2 overflow-auto rounded-lg border border-divider bg-workspace p-3">{JSON.stringify(run.configSnapshot, null, 2)}</pre>
+      <pre className="mt-2 overflow-auto rounded-lg border border-divider bg-[light-dark(var(--analytics-workspace),var(--analytics-inset))] p-3">{JSON.stringify(run.configSnapshot, null, 2)}</pre>
     </details>
   </div>;
 }
@@ -342,13 +342,13 @@ function RunDetail({ account, recordId, revision, search, fixture }: RouteProps)
   const running = run?.status === "running";
   const liveError = useRunUpdates(account.accountId, !fixture && (run?.tracking ?? running), setLiveRevision);
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-(--space-section)">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-(--space-page-title)">
       {!run && <a className="ha-link" href={accountUrl(account.accountId, "runs", search)}><ArrowLeft size={14} aria-hidden="true" />Hercules Runs</a>}
       {response.loading && !run && <p role="status" className="text-muted">Loading run…</p>}
       {response.error && <p role="alert" className="ha-notice ha-error">{ledgerMessage(response.error, response.error)}</p>}
       {run && (
         <>
-          <header className="mb-[calc(var(--space-page)-var(--space-section))] flex flex-wrap items-end justify-between gap-5">
+          <header className="flex flex-wrap items-end justify-between gap-5">
             <div className="min-w-0">
               <a className="ha-link mb-(--space-title-caption)" href={accountUrl(account.accountId, "runs", search)}><ArrowLeft size={14} aria-hidden="true" />Hercules Runs</a>
               <div className="flex flex-wrap items-center gap-3">
@@ -369,7 +369,7 @@ function RunDetail({ account, recordId, revision, search, fixture }: RouteProps)
             ["Proposals", run.counts?.proposals ?? null], ["Orders sent", run.counts?.orders ?? null], ["Broker responses", run.counts?.responses ?? null],
             ["Policy rejections", run.counts?.rejected ?? null], ["Skipped", run.counts?.skipped ?? null], ["Errors", run.counts?.errors ?? null],
           ]} />
-          <div className="ha-section-stack">
+          <div className="ha-section-stack mt-[calc(var(--space-section)-var(--space-page-title))]">
           <SymbolOutcomes run={run} />
           <RunTimeline key={run.runId} events={run.timeline ?? []} account={account} search={search} />
           <CollapsibleSection scope="run" id="related" title="Related MT5 records">
@@ -529,8 +529,8 @@ function RunHistory({ account, search, revision, fixture, navigate }: RouteProps
   };
 
   return (
-    <div className="grid min-w-0 gap-(--space-item)">
-      <header className="mb-[calc(var(--space-page)-var(--space-item))] flex flex-wrap items-center justify-between gap-4">
+    <div className="grid min-w-0 gap-(--space-page-title)">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-[32px] font-bold leading-tight">Hercules Runs</h1>
         </div>

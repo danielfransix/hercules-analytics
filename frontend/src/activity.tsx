@@ -1,3 +1,4 @@
+import { ScrollTable } from "./components/molecules/ScrollTable";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Search, SlidersHorizontal, X } from "lucide-react";
 import { accountApi, accountUrl, get, useResource, type SourceState } from "./api";
@@ -459,7 +460,7 @@ export function Activity(props: RouteProps) {
     navigate(accountUrl(account.accountId, "activity", query));
   }
   return (
-    <section className="grid min-w-0 gap-(--space-page)">
+    <section className="grid min-w-0 gap-(--space-page-title)">
       <header><h1 className={headingClass}>Trading activity</h1></header>
       <section className="grid min-w-0 gap-(--space-item)" aria-label="Activity records" aria-busy={resource.loading}>
         <SegmentedControl label="Activity views" value={selectedTab}
@@ -541,7 +542,7 @@ export function Activity(props: RouteProps) {
                 ? "No records can be confirmed from the available source."
                 : active.length ? "Try another ticket, symbol or filter." : "There are no records in this view."}</p>
               {active.length > 0 && <Button variant="quiet" className="justify-self-center" onClick={clearFilters}>Clear filters</Button>}
-            </div> : <div className="overflow-x-auto">
+            </div> : <ScrollTable>
               <table className={tableClass}>
                 <caption className="sr-only">{sections.find(([id]) => id === tab)?.[1]}</caption>
                 <thead><tr>{!period && <th scope="col" className="w-10"><input ref={headerBox} type="checkbox" className="size-4 cursor-pointer accent-[var(--analytics-accent)]" checked={allOnPage} onChange={toggleAllOnPage} aria-label="Select all records in this view" /></th>}{tableColumns.map(({ label, key }) => <SortTh key={key} id={key} label={label} sort={sort} onSort={sortBy} />)}</tr></thead>
@@ -551,7 +552,7 @@ export function Activity(props: RouteProps) {
                   const href = rowLink(props, row, tab, resource.data?.scope);
                   const item: Picked = { page: pickPage, id, label: pickLabel(row) };
                   const isPicked = picked.some((entry) => pickedKey(entry) === pickedKey(item));
-                  return <tr key={id} className={"hover:bg-inset" + (isPicked ? " bg-inset" : "")}>
+                  return <tr key={id} className={isPicked ? "bg-inset" : undefined}>
                     {!period && <td className="w-10"><input type="checkbox" className="size-4 cursor-pointer accent-[var(--analytics-accent)] disabled:cursor-not-allowed"
                       checked={isPicked} aria-label={"Select " + item.label}
                       onChange={() => togglePicked(account.accountId, item)} /></td>}
@@ -564,7 +565,7 @@ export function Activity(props: RouteProps) {
                   </tr>;
                 })}</tbody>
               </table>
-            </div>}
+            </ScrollTable>}
             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-1">
               <p className="text-xs text-muted">
                 {resource.data.rows.length > 0 ? `${offset + 1}–${offset + resource.data.rows.length} of ${resource.data.count} records` : `${resource.data.count} records`}
@@ -688,8 +689,8 @@ export function TradeDetail(props: RouteProps & { review?: ReactNode; news?: Rea
   }
 
   return (
-    <article className="grid min-w-0 gap-(--space-section)">
-      <header className="mb-[calc(var(--space-page)-var(--space-section))] flex flex-wrap items-end justify-between gap-4">
+    <article className="grid min-w-0 gap-(--space-page-title)">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid min-w-0 gap-(--space-title-caption)">
           {!embedded && <a className="inline-flex w-fit items-center gap-2 text-xs font-semibold text-muted hover:text-foreground" href={back}
             onClick={(event) => { if (origin && permittedClick(event)) { event.preventDefault(); history.back(); } }}>
@@ -735,7 +736,7 @@ export function TradeDetail(props: RouteProps & { review?: ReactNode; news?: Rea
             </>}
           </dl>
         </section>
-        <div className="ha-section-stack">
+        <div className="ha-section-stack mt-[calc(var(--space-section)-var(--space-page-title))]">
         {props.review}
         <CollapsibleSection scope={scope} id="lifecycle" title={eventHeading} description={<>Confirmed broker events · {zone}</>}>
           {positionEvents.length > 0 || fillEvents.length > 0 ? <ol className="grid">
@@ -764,7 +765,7 @@ export function TradeDetail(props: RouteProps & { review?: ReactNode; news?: Rea
           </ol> : <p className="text-sm text-muted">{kind === "orders" ? "No linked fills are available for this order." : "No additional timeline events are recorded."}</p>}
         </CollapsibleSection>
         {positionEvents.length > 0 && <CollapsibleSection scope={scope} id="orders-and-deals" title="Orders and deals">
-          <div className="overflow-x-auto"><table className={tableClass}>
+          <ScrollTable><table className={tableClass}>
             <thead><tr>{[["deal", "Deal"], ["order", "Order"], ["time", "Time"], ["event", "Event"], ["price", "Price"], ["lots", "Lots"], ["net", "Booked net"]].map(([key, name]) => <SortTh key={key} id={key} label={name} sort={eventRows.sort} onSort={eventRows.onSort} />)}</tr></thead>
             <tbody>{eventRows.rows.map((event) => {
               const order = related.find((item) => item.kind === "orders" && item.id === event.orderTicket);
@@ -778,10 +779,10 @@ export function TradeDetail(props: RouteProps & { review?: ReactNode; news?: Rea
                 <td className="whitespace-nowrap">{amountCell(event.bookedNet, account.currency)}</td>
               </tr>;
             })}</tbody>
-          </table></div>
+          </table></ScrollTable>
         </CollapsibleSection>}
         {kind === "orders" && fillEvents.length > 0 && <CollapsibleSection scope={scope} id="fills" title="Fills">
-          <div className="overflow-x-auto"><table className={tableClass}>
+          <ScrollTable><table className={tableClass}>
             <thead><tr>{[["deal", "Deal"], ["time", "Time"], ["price", "Fill price"], ["lots", "Lots"], ["profit", "Booked profit"]].map(([key, name]) => <SortTh key={key} id={key} label={name} sort={fillRows.sort} onSort={fillRows.onSort} />)}</tr></thead>
             <tbody>{fillRows.rows.map((event) => <tr key={event.id} className={event.id === selectedDeal ? "bg-inset" : undefined}>
               <td><a className="ha-link whitespace-nowrap tabular-nums" href={relatedHref({ kind: "deals", id: event.id })}>#{event.id}<ArrowRight size={12} aria-hidden="true" /></a></td>
@@ -790,7 +791,7 @@ export function TradeDetail(props: RouteProps & { review?: ReactNode; news?: Rea
               <td>{field(event.data.volume)}</td>
               <td className="whitespace-nowrap">{amountCell(event.data.profit, account.currency)}</td>
             </tr>)}</tbody>
-          </table></div>
+          </table></ScrollTable>
         </CollapsibleSection>}
         {kind === "orders" && props.news}
         <CollapsibleSection scope={scope} id="mt5-properties" title="MT5 properties"><div className="[&>dl+dl]:border-t [&>dl+dl]:border-divider">

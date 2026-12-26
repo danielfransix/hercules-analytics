@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Tooltip } from "../atoms/Tooltip";
+import "./scroll-table.css";
 
 // A wide table scrolls sideways; the extra bar on top saves scrolling to the bottom of a long table to reach it.
 export function ScrollTable({ children }: { children: ReactNode }) {
@@ -10,7 +11,10 @@ export function ScrollTable({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const element = body.current;
     if (!element) return;
-    const measure = () => setWidth(element.scrollWidth > element.clientWidth + 1 ? element.scrollWidth : 0);
+    const measure = () => {
+      const { clientWidth, scrollWidth } = element;
+      setWidth(clientWidth > 0 && scrollWidth > clientWidth ? scrollWidth : 0);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -18,16 +22,24 @@ export function ScrollTable({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, []);
 
+  useLayoutEffect(() => {
+    if (top.current && body.current) top.current.scrollLeft = body.current.scrollLeft;
+  }, [width]);
+
   // The second bar only moves when it differs, so the two never echo each other.
-  const follow = (from: HTMLDivElement | null, to: HTMLDivElement | null) => {
-    if (from && to && to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
+  const follow = (from: HTMLDivElement, to: HTMLDivElement | null) => {
+    if (to && to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
   };
 
-  return <div className="min-w-0">
-    {width > 0 && <div ref={top} className="overflow-x-auto" aria-hidden="true" onScroll={() => follow(top.current, body.current)}>
-      <div style={{ width, height: 1 }} />
+  const overflows = width > 0;
+  return <div className="ha-scroll-table">
+    {overflows && <div ref={top} className="ha-scroll-table-bar ha-scroll-table-top" tabIndex={-1} aria-hidden="true"
+      onScroll={(event) => follow(event.currentTarget, body.current)}>
+      <div style={{ width }} />
     </div>}
-    <div ref={body} className="overflow-x-auto" onScroll={() => follow(body.current, top.current)}>{children}</div>
+    <div ref={body} className="ha-scroll-table-bar" tabIndex={overflows ? 0 : undefined}
+      role={overflows ? "group" : undefined} aria-label={overflows ? "Scrollable table" : undefined}
+      onScroll={(event) => follow(event.currentTarget, top.current)}>{children}</div>
   </div>;
 }
 

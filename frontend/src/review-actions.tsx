@@ -8,6 +8,7 @@ import { Input } from "./components/atoms/Input";
 import { Field } from "./components/molecules/Field";
 import { Metric } from "./components/molecules/Metric";
 import { Meta } from "./components/molecules/Meta";
+import { ScrollTable } from "./components/molecules/ScrollTable";
 import { SortTh, useTableSort } from "./components/molecules/SortHeader";
 import type { RouteProps } from "./shell";
 
@@ -276,7 +277,7 @@ function MarkChart({ path, seconds, zone, quotes = false, levels = [], marks = [
         return <Star key={mark.label} size={14} fill="currentColor" aria-label={mark.label} role="img" className={"pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 " + mark.className}
           style={{ left: x(t) / 600 * 100 + "%", top: y(mark.value) / 180 * 100 + "%" }} />;
       })}
-      {at && <div role="status" className="pointer-events-none absolute top-0 z-10 grid gap-0.5 rounded-lg border border-divider bg-inset px-3 py-2 text-xs shadow-lg"
+      {at && <div role="status" className="ha-chart-readout pointer-events-none absolute top-0 z-10 grid gap-0.5 rounded-lg border border-divider px-3 py-2 text-xs shadow-lg"
         style={{ left: share * 100 + "%", transform: `translateX(${share > 0.7 ? "-100%" : share < 0.3 ? "0" : "-50%"})` }}>
         <span className="text-muted">{stamp(new Date(at[0].t).toISOString(), zone)}</span>
         {quotes
@@ -464,15 +465,17 @@ function OrderEvidence({ props, id }: { props: RouteProps; id: string }) {
     </dl>
     {!!data.events?.length && <details className="group/rv">
       <summary className="ha-link list-none [&::-webkit-details-marker]:hidden">Show fills and recorded levels<Plus size={15} className="shrink-0 group-open/rv:hidden" aria-hidden="true" /><Minus size={15} className="hidden shrink-0 group-open/rv:block" aria-hidden="true" /></summary>
-      <div className="mt-3 overflow-x-auto">
-        <table className="w-full text-left text-sm [&_td]:border-b [&_td]:border-divider [&_td]:p-2 [&_th]:p-2 [&_tbody_tr:last-child_td]:border-b-0">
-          <caption className="sr-only">Recorded order fills and levels at each fill</caption>
-          <thead><tr>{[["time", "Time"], ["lots", "Lots"], ["price", "Price"], ["sl", "SL"], ["tp", "TP"]].map(([key, name]) => <SortTh key={key} id={key} label={name} sort={fills.sort} onSort={fills.onSort} />)}</tr></thead>
-          <tbody>{fills.rows.map((fill) => <tr key={fill.id}>
-            <td className="whitespace-nowrap">{stamp(fill.at, zone)}</td><td>{display(fill.data.volume)}</td><td>{display(fill.data.price)}</td>
-            <td>{priceLevel(fill.data.sl)}</td><td>{priceLevel(fill.data.tp)}</td>
-          </tr>)}</tbody>
-        </table>
+      <div className="mt-3">
+        <ScrollTable>
+          <table className="w-full text-left text-sm [&_td]:border-b [&_td]:border-divider [&_td]:p-2 [&_th]:p-2 [&_tbody_tr:last-child_td]:border-b-0">
+            <caption className="sr-only">Recorded order fills and levels at each fill</caption>
+            <thead><tr>{[["time", "Time"], ["lots", "Lots"], ["price", "Price"], ["sl", "SL"], ["tp", "TP"]].map(([key, name]) => <SortTh key={key} id={key} label={name} sort={fills.sort} onSort={fills.onSort} />)}</tr></thead>
+            <tbody>{fills.rows.map((fill) => <tr key={fill.id}>
+              <td className="whitespace-nowrap">{stamp(fill.at, zone)}</td><td>{display(fill.data.volume)}</td><td>{display(fill.data.price)}</td>
+              <td>{priceLevel(fill.data.sl)}</td><td>{priceLevel(fill.data.tp)}</td>
+            </tr>)}</tbody>
+          </table>
+        </ScrollTable>
       </div>
     </details>}
     {position && <a className="ha-link" href={accountUrl(props.account.accountId, "positions", props.search, position.id)}>Review the linked position quote path</a>}
@@ -602,7 +605,7 @@ export function PositionChartData(props: RouteProps) {
     </header>
     {quote.loading && !data && <p role="status" className="text-sm text-muted">Loading quote evidence…</p>}
     {quote.error && <p role="status" className="text-sm text-muted">Quote evidence unavailable. {quote.error}</p>}
-    {data && (data.points.length ? <div className="overflow-x-auto">
+    {data && (data.points.length ? <ScrollTable>
       <table className="w-full text-left text-sm [&_td]:border-t [&_td]:border-divider [&_td]:p-2 [&_th]:p-2">
         <caption className="sr-only">Observed executable quotes and estimated position values</caption>
         <thead><tr>{[["time", "Time"], ["evidence", "Evidence"], ["bid", "Bid"], ["ask", "Ask"], ["booked", "Booked net"], ["mark", "Remaining mark"], ["net", "Net value"]].map(([key, name]) => <SortTh key={key} id={key} label={name} sort={points.sort} onSort={points.onSort} />)}</tr></thead>
@@ -612,6 +615,6 @@ export function PositionChartData(props: RouteProps) {
           <td>{signedMoney(row.estimatedNet, data.currency)}</td>
         </tr>)}</tbody>
       </table>
-    </div> : <p className="text-sm text-muted">No quote data is recorded for this position.</p>)}
+    </ScrollTable> : <p className="text-sm text-muted">No quote data is recorded for this position.</p>)}
   </section>;
 }

@@ -1,0 +1,42 @@
+.ha-scroll-table {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.ha-scroll-table-bar {
+  overflow-x: auto;
+}
+
+.ha-scroll-table-top {
+  margin-block-end: 4px;
+}
+
+.ha-scroll-table-top > div {
+  height: 1px;
+}
+
+.ha-scroll-table-bar:focus-visible {
+  outline: 2px solid var(--analytics-accent);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: none) {
+  .ha-scroll-table-bar::-webkit-scrollbar {
+    height: 12px;
+  }
+
+  .ha-scroll-table-bar::-webkit-scrollbar-track {
+    background: var(--analytics-inset);
+    border-radius: 8px;
+  }
+
+  .ha-scroll-table-bar::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--analytics-muted) 52%, var(--analytics-inset));
+    border: 2px solid var(--analytics-inset);
+    border-radius: 8px;
+  }
+
+  .ha-scroll-table-bar::-webkit-scrollbar-thumb:hover {
+    background: var(--analytics-muted);
+  }
+}

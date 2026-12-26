@@ -1,13 +1,19 @@
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Info, Minus, Plus } from "lucide-react";
+import { ScrollTable } from "./components/molecules/ScrollTable";
+import { ArrowLeft, ArrowUpRight, CheckCheck, ChevronLeft, ChevronRight, Info, LoaderCircle, Minus, Plus } from "lucide-react";
 import { setTheme, useThemePreference } from "./theme";
+import { DesktopAppActions, DesktopDataActions } from "./desktop-settings";
 import { displayZone, displayZonePreference, isZone, setDisplayZone, type DisplayZone } from "./displayZone";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { accountApi, accountUrl, ApiError, get, useResource, write, type Account } from "./api";
+import { accountApi, accountUrl, useResource, write, type Account } from "./api";
 import { connectionStatus, type RouteProps } from "./shell";
 import { Button } from "./components/atoms/Button";
 import { Tooltip } from "./components/atoms/Tooltip";
 import { Dropdown } from "./components/atoms/Dropdown";
 import { Input } from "./components/atoms/Input";
+import { RichNoteEditor } from "./components/molecules/RichNoteEditor";
+import { useJournalAutosave, type Note } from "./note-autosave";
+import { findNoteReferences } from "./note-references";
+import { useOpenWorkspaceTab } from "./workspace-tab-context";
 import { Field, FieldGroup } from "./components/molecules/Field";
 import { CollapsibleSection, useSectionOpen } from "./components/molecules/CollapsibleSection";
 import { Combobox } from "./components/molecules/Combobox";
@@ -19,12 +25,7 @@ import { FilterPanel } from "./components/molecules/FilterPanel";
 import { SortTh, useTableSort } from "./components/molecules/SortHeader";
 
 type Kind = "day" | "week" | "month" | "position";
-type Entry = { markdown: string; mood: string; ruleAdherence: boolean | null; tags: string[]; rating: number | null };
-type Note = { entryKind: Kind; entryKey: string; content: string | null; draft: string | null; revision: number; draftRevision: number; updatedAt: string | null };
-type Shadow = { entry: Entry; revision: number; draftRevision: number };
-const blank: Entry = { markdown: "", mood: "", ruleAdherence: null, tags: [], rating: null };
 const tools = "flex flex-wrap items-center gap-3";
-const noteModes = [{ value: "edit", label: "Edit" }, { value: "preview", label: "Preview" }];
 const moods = [
   { value: "", label: "Choose mood" }, { value: "calm", label: "Calm" },
   { value: "focused", label: "Focused" }, { value: "neutral", label: "Neutral" },
@@ -36,7 +37,6 @@ const ruleChoices = [
 const ratings = [{ value: "", label: "Unrated" }, ...[1, 2, 3, 4, 5].map(rating => ({ value: String(rating), label: String(rating) }))];
 const section = "grid min-w-0 gap-(--space-item) border-t border-divider pt-(--space-item)";
 const settingsBody = "grid min-w-0 gap-(--space-item) pb-(--space-section-half)";
-const tableFrame = "overflow-x-auto";
 const tableCell = "h-11 px-3 py-2 text-left text-xs align-middle";
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : "The local workspace did not respond.";
 
@@ -83,126 +83,12 @@ function Disclosure({ label }: { label: string }) {
   </summary>;
 }
 
-function content(text: string | null): Entry {
-  if (!text) return blank;
-  try {
-    const value = JSON.parse(text) as Partial<Entry> | null;
-    if (value && typeof value.markdown === "string") return {
-      markdown: value.markdown,
-      mood: typeof value.mood === "string" ? value.mood : "",
-      ruleAdherence: value.ruleAdherence === true || String(value.ruleAdherence) === "yes" ? true : value.ruleAdherence === false || String(value.ruleAdherence) === "no" ? false : null,
-      tags: Array.isArray(value.tags) ? value.tags.filter(item => typeof item === "string") : [],
-      rating: typeof value.rating === "number" ? value.rating : null,
-    };
-  } catch { /* Older plain text notes also load. */ }
-  return { ...blank, markdown: text };
-}
-
-function shadowAt(key: string): Shadow | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null") as Shadow | null;
-    return value?.entry && typeof value.entry.markdown === "string" ? value : null;
-  } catch { return null; }
-}
-
-function replaceShadow(key: string, value: Shadow | null) {
-  try {
-    if (value) localStorage.setItem(key, JSON.stringify(value));
-    else localStorage.removeItem(key);
-  } catch { /* Editing still works when the browser disables local storage. */ }
-}
-
-function MarkdownPreview({ text }: { text: string }) {
-  if (!text.trim()) return <p className="text-muted">The note is empty.</p>;
-  return <div className="grid min-h-36 content-start gap-2 rounded-[10px] border border-divider p-4 text-xs">{text.split("\n").map((line, index) => {
-    if (/^#{1,6}\s/.test(line)) return <p key={index} className="font-semibold">{line.replace(/^#{1,6}\s+/, "")}</p>;
-    if (/^[-*]\s/.test(line)) return <p key={index} className="pl-3">• {line.slice(2)}</p>;
-    return <p key={index} className="whitespace-pre-wrap">{line || "\u00a0"}</p>;
-  })}</div>;
-}
-
-function Editor({ path, saved, kind, onChange }: { path: string; saved: Note; kind: Kind; onChange?: () => void }) {
-  const fieldId = useId();
-  const shadowKey = "hercules-analytics:journal:" + path;
-  const [local] = useState(() => shadowAt(shadowKey));
-  const [base, setBase] = useState(saved);
-  const [entry, setEntry] = useState(() => local?.entry ?? content(saved.draft ?? saved.content));
-  const latestEntry = useRef(entry);
-  const [baseRevision, setBaseRevision] = useState(() => local?.revision ?? saved.revision);
-  const [baseDraft, setBaseDraft] = useState(() => local?.draftRevision ?? saved.draftRevision);
-  const [notice, setNotice] = useState(local ? "Recovered unsaved device draft." : "");
-  const [error, setError] = useState("");
-  const [conflict, setConflict] = useState(() => Boolean(local && (local.revision !== saved.revision || local.draftRevision !== saved.draftRevision)));
-  const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState(false);
-  const [confirm, setConfirm] = useState<"discard" | "delete" | null>(null);
-  const dirty = JSON.stringify(entry) !== JSON.stringify(content(base.draft ?? base.content));
-
-  function edit(patch: Partial<Entry>) {
-    const next = { ...entry, ...patch };
-    latestEntry.current = next;
-    setEntry(next);
-    setNotice("");
-    replaceShadow(shadowKey, { entry: next, revision: baseRevision, draftRevision: baseDraft });
-  }
-
-  async function apply(action: "save" | "draft" | "discard" | "delete") {
-    setBusy(true);
-    setError("");
-    const current = latestEntry.current;
-    try {
-      const draft = action === "draft" || action === "discard";
-      const result = await write<Note>("PUT", draft ? path + "/draft" : path, {
-        content: action === "discard" || action === "delete" ? null : { ...current, ruleAdherence: current.ruleAdherence === null ? null : current.ruleAdherence ? "yes" : "no", tags: current.tags.map(tag => tag.trim()).filter(Boolean) },
-        revision: baseRevision,
-        draftRevision: baseDraft,
-      });
-      setBase(result);
-      setBaseRevision(result.revision);
-      setBaseDraft(result.draftRevision);
-      if (latestEntry.current === current) {
-        const next = content(result.draft ?? result.content);
-        latestEntry.current = next;
-        setEntry(next);
-        replaceShadow(shadowKey, null);
-      } else {
-        replaceShadow(shadowKey, { entry: latestEntry.current, revision: result.revision, draftRevision: result.draftRevision });
-      }
-      setNotice({ save: "Note saved.", draft: "Draft saved.", discard: "Draft discarded.", delete: "Note cleared." }[action]);
-      setConfirm(null);
-      onChange?.();
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 409) setConflict(true);
-      setError(errorText(reason));
-    } finally { setBusy(false); }
-  }
-
-  useEffect(() => {
-    if (!dirty || busy || conflict || confirm || error) return;
-    const timer = window.setTimeout(() => void apply("draft"), 1200);
-    return () => window.clearTimeout(timer);
-  }, [entry, busy, conflict, confirm, error, baseRevision, baseDraft]);
-
-  async function reloadKeepDraft() {
-    setBusy(true);
-    setError("");
-    try {
-      const latest = await get<Note>(path);
-      setBase(latest);
-      setBaseRevision(latest.revision);
-      setBaseDraft(latest.draftRevision);
-      replaceShadow(shadowKey, { entry, revision: latest.revision, draftRevision: latest.draftRevision });
-      setConflict(false);
-      setNotice("Latest revision loaded. Your draft is still in the editor. Review it before saving.");
-    } catch (reason) { setError(errorText(reason)); }
-    finally { setBusy(false); }
-  }
+function Editor({ account, path, saved, kind, onChange }: { account: Account; path: string; saved: Note; kind: Kind; onChange?: () => void }) {
+  const noteLabel = useId();
+  const { entry, phase, error, edit, retry, keepEdits } = useJournalAutosave(path, saved, onChange);
+  const openInNewTab = useOpenWorkspaceTab();
 
   return <div className="grid gap-(--space-item)">
-    {conflict && <div className="ha-notice ha-error" role="alert">
-      <p>This note changed in another session. Your draft is preserved.</p>
-      <Button type="button" variant="secondary" className="mt-(--space-tight)" disabled={busy} onClick={() => void reloadKeepDraft()}>Load latest revision and keep my draft</Button>
-    </div>}
     <div className="grid gap-(--space-item) sm:grid-cols-2">
         {(kind !== "position" || entry.mood || entry.ruleAdherence !== null) && <>
           <Field label="Mood"><Dropdown label="Mood" className="w-full" value={entry.mood} options={moods} onValueChange={mood => edit({ mood })} /></Field>
@@ -215,24 +101,25 @@ function Editor({ path, saved, kind, onChange }: { path: string; saved: Note; ki
           <Field label="Tags (comma separated)"><Input className="w-full" value={entry.tags.join(",")} placeholder="For example, breakout, London" maxLength={300} onChange={event => edit({ tags: event.target.value.split(",") })} /></Field>
         </>}
     </div>
-    <div className="grid gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={preview ? undefined : fieldId} className="text-xs font-semibold text-muted">Markdown note</label>
-        <SegmentedControl label="Note view" items={noteModes} value={preview ? "preview" : "edit"} onValueChange={mode => setPreview(mode === "preview")} />
-      </div>
-      {preview ? <MarkdownPreview text={entry.markdown} /> : <textarea id={fieldId} className="min-h-36 w-full resize-y rounded-[10px] border border-divider bg-transparent p-4 text-[14px] font-medium" maxLength={16000} value={entry.markdown} onChange={event => edit({ markdown: event.target.value })} placeholder="Write a note…" />}
+    <div className="grid gap-(--space-tight)">
+      <span id={noteLabel} className="text-xs font-semibold text-muted">Note</span>
+      <RichNoteEditor labelledBy={noteLabel} value={entry.markdown} onChange={markdown => edit({ markdown })}
+        searchReferences={(query, signal) => findNoteReferences(account, query, signal)}
+        referenceTimeZone={account.reportingZone} onOpenReference={openInNewTab} />
     </div>
-    {error && <p className="ha-error" role="alert">{error}</p>}
-    <p className="text-sm text-muted" role="status">{notice || (dirty ? "Unsaved changes on this device." : base.draft ? "Saved draft" : base.updatedAt ? `Saved ${new Date(base.updatedAt).toLocaleString()}` : "No note saved yet.")}</p>
-    {confirm ? <div className="ha-notice grid gap-2" role="group" aria-label="Confirm journal change">
-      <p>{confirm === "delete" ? "Clear this note and its draft?" : "Discard this draft and keep the saved note?"}</p>
-      <div className={tools}><Button type="button" disabled={busy || conflict} onClick={() => void apply(confirm)}>{confirm === "delete" ? "Clear note" : "Discard draft"}</Button><Button type="button" variant="secondary" onClick={() => setConfirm(null)}>Stay and keep editing</Button></div>
-    </div> : <div className={tools}>
-      <Button type="button" disabled={busy || conflict || (!dirty && !base.draft)} onClick={() => void apply("save")}>Save note</Button>
-      <Button type="button" variant="secondary" disabled={busy || conflict || !dirty} onClick={() => void apply("draft")}>Save draft</Button>
-      {(dirty || base.draft) && <Button type="button" variant="secondary" disabled={busy || conflict} onClick={() => setConfirm("discard")}>Discard draft</Button>}
-      {base.content && <button type="button" className="ha-link text-danger!" disabled={busy || conflict} onClick={() => setConfirm("delete")}>Clear note</button>}
-    </div>}
+    <div className="min-h-5">
+      {phase === "saving" && <p className="flex items-center gap-2 text-sm text-muted" role="status"><LoaderCircle size={15} className="motion-safe:animate-spin" aria-hidden="true" />Saving</p>}
+      {phase === "saved" && <p className="flex items-center gap-2 text-sm text-muted" role="status"><CheckCheck size={16} aria-hidden="true" />Changes saved</p>}
+      {phase === "error" && <div className="flex flex-wrap items-center gap-3" role="alert">
+        <p className="text-sm text-danger">{error}</p>
+        <Button variant="quiet" onClick={retry}>Retry</Button>
+      </div>}
+      {phase === "conflict" && <div className="ha-notice ha-error" role="alert">
+        <p>This note changed elsewhere. Your edits are still here.</p>
+        {error && <p>{error}</p>}
+        <Button variant="quiet" className="mt-(--space-tight)" onClick={() => void keepEdits()}>Keep my edits</Button>
+      </div>}
+    </div>
   </div>;
 }
 
@@ -241,7 +128,7 @@ export function JournalEntry({ account, kind, entryKey, revision = 0, onChange }
   const path = accountApi(account.accountId, `notes/${kind}/${encodeURIComponent(key)}`);
   const note = useResource<Note>(entryKey ? path : null, revision);
   if (note.error) return <p className="ha-error" role="alert">{note.error}</p>;
-  return note.data ? <Editor key={path} path={path} saved={note.data} kind={kind} onChange={onChange} /> : <p className="text-sm text-muted" role="status">Loading journal entry…</p>;
+  return note.data ? <Editor key={path} account={account} path={path} saved={note.data} kind={kind} onChange={onChange} /> : <p className="text-sm text-muted" role="status">Loading journal entry…</p>;
 }
 
 function today(zone: string) {
@@ -289,7 +176,7 @@ function TradeLog({ rows, entryKey, onOpen, noted, zone, currency }: {
     note: (row) => row.positionId && noted.has(row.positionId) ? 1 : 0,
   }, null, ["symbol", "side"]);
   const columns = [["position", "Position"], ["symbol", "Symbol"], ["side", "Side"], ["closed", `Closed (${zone})`], ["net", "Net P&L"], ["note", "Note"]];
-  return <div className={tableFrame}><table className="w-full text-sm"><caption className="sr-only">Trade log</caption>
+  return <ScrollTable><table className="w-full text-sm"><caption className="sr-only">Trade log</caption>
     <thead className="bg-inset text-muted"><tr>{columns.map(([key, label]) => <SortTh key={key} id={key} label={label} className={tableCell} sort={sorted.sort} onSort={sorted.onSort} />)}</tr></thead>
     <tbody>
       {sorted.rows.map(row => <tr className="border-t border-divider first:border-t-0" key={row.positionId ?? row.period}>
@@ -297,7 +184,7 @@ function TradeLog({ rows, entryKey, onOpen, noted, zone, currency }: {
         <td className={tableCell}>{row.symbol ?? "—"}</td><td className={tableCell + " capitalize"}>{row.side ?? "—"}</td><td className={tableCell}>{row.closedAt ? new Date(row.closedAt).toLocaleString(undefined, { timeZone: zone }) : "—"}</td>
         <td className={tableCell + " tabular-nums"}>{row.netRealized == null ? "Unavailable" : money(row.netRealized, currency)}</td><td className={tableCell}>{row.positionId && noted.has(row.positionId) ? "Has note" : "No note"}</td>
       </tr>)}
-    </tbody></table></div>;
+    </tbody></table></ScrollTable>;
 }
 
 type JournalSummary = { realizedNet: string | null; closedCount: number | null; winRate: string | null };
@@ -397,7 +284,7 @@ function WeekSummaries({ monday, selected, account, revision, select }: {
     {report.error && <p className="ha-error text-xs" role="alert">{report.error}</p>}
     {report.loading && !result && <p className="text-xs text-muted" role="status">Loading week summaries…</p>}
     {result && <>
-      <div className={tableFrame}><table className="w-full">
+      <ScrollTable><table className="w-full">
         <caption className="sr-only">Week summaries</caption>
         <thead className="bg-inset text-muted"><tr>{["ISO week", "Dates", "Net P&L", "Closed positions"].map(heading =>
           <th className={tableCell} key={heading} scope="col">{heading}</th>
@@ -413,7 +300,7 @@ function WeekSummaries({ monday, selected, account, revision, select }: {
             <td className={tableCell + " tabular-nums"}>{count ?? "—"}</td>
           </tr>;
         })}</tbody>
-      </table></div>
+      </table></ScrollTable>
       {(!result.source.completeForScope || result.closedCoverage !== "available" || result.state === "stale") &&
         <p className="text-xs text-muted">Showing recorded activity. Some history may be unavailable.</p>}
     </>}
@@ -442,7 +329,8 @@ function Calendar({ selected, bounds, kind, rows, notes, currency, zone, select 
       const net = byDay.get(key);
       const hasNote = noted.has(`${key}@${zone}`);
       const tone = net === undefined || Number(net) === 0 ? "bg-inset" : Number(net) > 0 ? "bg-accent/10 text-accent" : "bg-danger/10 text-danger";
-      const styles = `grid min-h-[88px] min-w-0 content-between justify-items-start gap-1 rounded-lg border text-left text-xs ${kind === "week" ? "px-3 py-[18px]" : "p-[18px]"} ${key === selected ? "border-accent" : "border-transparent"} ${tone}`;
+      const border = key !== selected ? "border-transparent" : Number(net) < 0 ? "border-danger" : "border-accent";
+      const styles = `grid min-h-[88px] min-w-0 content-between justify-items-start gap-1 rounded-lg border text-left text-xs ${kind === "week" ? "px-3 py-[18px]" : "p-[18px]"} ${border} ${tone}`;
       const values = <><span className={`flex items-center gap-1 font-semibold${kind === "week" ? " whitespace-nowrap" : ""}`}>{label}{hasNote && <span aria-hidden="true" className="h-1 w-1 shrink-0 rounded-full bg-accent" />}</span>{net !== undefined && <span title={money(net, currency)} className={kind === "week" ? "whitespace-nowrap tabular-nums" : "max-w-full truncate tabular-nums"}>{tileMoney(net, currency)}</span>}</>;
       return kind === "week" ? <div key={key} className={styles}>{values}</div> : <button type="button" key={key} aria-pressed={key === selected} aria-label={`${key}${net === undefined ? "" : `, net ${net} ${currency}`}${hasNote ? ", has note" : ""}`} className={styles} onClick={() => select(key)}>{values}</button>;
     })}
@@ -516,8 +404,8 @@ export function Journal(props: RouteProps) {
   }
   const net = summary.data?.realizedNet;
   const winRate = summary.data?.winRate;
-  return <section className="grid min-w-0 gap-(--space-item)">
-    <header className="mb-[calc(var(--space-page)-var(--space-item))]"><h1 className="text-[32px] font-bold leading-tight">Journal</h1></header>
+  return <section className="grid min-w-0 gap-(--space-page-title)">
+    <header><h1 className="text-[32px] font-bold leading-tight">Journal</h1></header>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <SegmentedControl label="Journal views" items={tabs} value={kind} onValueChange={change} />
       {kind === "position" && <FilterPanel label={filterCount ? `Filters · ${filterCount}` : "Filters"}>{(close) => <>
@@ -700,10 +588,10 @@ function SessionsForm({ data, account }: { data: SessionsData; account: Account 
   const edited = editing === null ? undefined : sessions[editing];
   return <SettingsSection id="settings-sessions" heading="Trading sessions" info="A trade belongs to the session of its first fill. In an overlap, the later start wins."><form className={settingsBody} onSubmit={event => void save(event)} aria-labelledby="settings-sessions">
     {!sessions.length && <p className="text-sm text-muted">No sessions configured. Trades outside configured hours appear under Outside session.</p>}
-    {!!sessions.length && <div className={tableFrame}><table className="w-full text-sm">
+    {!!sessions.length && <ScrollTable><table className="w-full text-sm">
       <thead className="bg-inset text-muted"><tr>{["Session", "Start", "End", "Time zone", "Actions"].map(label => <th key={label} scope="col" className={tableCell}>{label}</th>)}</tr></thead>
       <tbody className="divide-y divide-divider">{sessions.map((session, index) => <tr key={session.id ?? `new-${index}`}><td className={tableCell + " font-semibold"}>{session.name || "New session"}</td><td className={tableCell}>{session.start}</td><td className={tableCell}>{session.end}</td><td className={tableCell}>{session.timezone}</td><td className={tableCell}><Button variant="quiet" aria-label={`Edit ${session.name || "new session"}`} aria-expanded={editing === index} onClick={() => setEditing(editing === index ? null : index)}>Edit<ArrowUpRight size={13} aria-hidden="true" /></Button></td></tr>)}</tbody>
-    </table></div>}
+    </table></ScrollTable>}
     {edited && editing !== null && <fieldset className="grid gap-(--space-item) rounded-lg bg-inset p-4">
       <legend className="px-1 text-sm font-semibold">{edited.name ? `Edit ${edited.name} session` : "Add session"}</legend>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -729,16 +617,16 @@ export function Settings(props: RouteProps) {
   const settings = useResource<SettingsData>(accountApi(account.accountId, "settings"), revision);
   const sessions = useResource<SessionsData>(accountApi(account.accountId, "sessions"), revision);
   return <section className="grid min-w-0">
-    <header className="grid gap-(--space-title-caption) pb-[calc(var(--space-page)-var(--space-item))]"><a className="ha-link w-fit" href={accountUrl(account.accountId, "overview", props.search)}><ArrowLeft size={14} aria-hidden="true" />Account overview</a><h1 className="text-[32px] font-bold leading-tight">Settings</h1></header>
+    <header className="grid gap-(--space-title-caption) pb-(--space-page-title)"><a className="ha-link w-fit" href={accountUrl(account.accountId, "overview", props.search)}><ArrowLeft size={14} aria-hidden="true" />Account overview</a><h1 className="text-[32px] font-bold leading-tight">Settings</h1></header>
     <SettingsSection id="settings-account" heading="Accounts"><div className={settingsBody}>
-      <div className={tableFrame}><table className="w-full text-sm">
+      <ScrollTable><table className="w-full text-sm">
         <caption className="sr-only">Trading accounts</caption>
         <thead className="bg-inset text-muted"><tr>{["Nickname", "Server", "Connection", "Actions"].map(label => <th key={label} scope="col" className={tableCell}>{label}</th>)}</tr></thead>
         <tbody className="divide-y divide-divider">{props.accounts.map(row => <tr key={row.accountId}>
           <td className={tableCell + " font-semibold"}>{row.label}</td><td className={tableCell}>{row.server}</td><td className={tableCell}>{connectionStatus(row, row.accountId === account.accountId ? props.dealSource : undefined, props.fixture)}</td>
           <td className={tableCell}><Button variant="quiet" aria-label={`Manage ${row.label} connection`} aria-expanded={row.accountId === editAccount} onClick={() => { setEditAccount(row.accountId === editAccount ? null : row.accountId); if (row.accountId !== account.accountId) props.navigate(accountUrl(row.accountId, "settings")); }}>Manage connection<ArrowUpRight size={13} aria-hidden="true" /></Button></td>
         </tr>)}</tbody>
-      </table></div>
+      </table></ScrollTable>
       <div><Button type="button" variant="secondary" disabled={props.fixture} title={props.fixture ? "Live accounts cannot be added in the fixture workspace." : undefined} onClick={() => props.openOnboarding()}><Plus size={16} aria-hidden="true" />Add account</Button></div>
     </div></SettingsSection>
     {editAccount === account.accountId && <Modal size="sm" label={`${account.label} connection`} onClose={() => setEditAccount(null)}>
@@ -753,11 +641,14 @@ export function Settings(props: RouteProps) {
     {settings.data && <PreferencesForm key={`preferences-${account.accountId}`} initial={settings.data} accountId={account.accountId} onSaved={props.reloadAccounts} />}
     {sessions.error && <p className="ha-error" role="alert">{sessions.error}</p>}
     {sessions.data && <SessionsForm key={`sessions-${account.accountId}`} data={sessions.data} account={account} />}
-    {"herculesDesktop" in window ? <SettingsSection id="settings-updates" heading="Updates"><div className={settingsBody}>
-      <p className="text-xs text-muted">New versions download on their own and install when you close the app.</p>
-      {/* The desktop app catches this address and checks; the page itself has no native access. */}
-      <div><Button type="button" variant="secondary" onClick={() => window.location.assign("/__desktop/check-updates")}>Check for updates</Button></div>
-    </div></SettingsSection> : <SettingsSection id="settings-advanced" heading="Advanced"><div className={settingsBody}>
+    {"herculesDesktop" in window ? <>
+      <SettingsSection id="settings-backups" heading="Data and backups"><div className={settingsBody}>
+        <DesktopDataActions />
+      </div></SettingsSection>
+      <SettingsSection id="settings-updates" heading="Desktop app"><div className={settingsBody}>
+        <DesktopAppActions />
+      </div></SettingsSection>
+    </> : <SettingsSection id="settings-advanced" heading="Advanced"><div className={settingsBody}>
       <Field label="Current local port" className="w-full sm:w-1/2"><Input value={window.location.port || "80"} readOnly /></Field>
       <p className="text-xs text-muted">Restart the launcher with a different port to change it.</p>
       <code className="w-fit rounded bg-inset px-2 py-1 text-sm">uv run --locked python -m hercules_analytics --port 8765</code>

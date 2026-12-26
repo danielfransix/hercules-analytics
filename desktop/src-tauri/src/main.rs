@@ -11,10 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -23,6 +22,7 @@ const PORT: u16 = 8765;
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const APP_NAME: &str = "Hercules Analytics";
 const UPDATE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+const DATA_IN_USE: &str = "Your data is in use by another copy of Hercules Analytics. Close it and try again.";
 
 struct Server {
     child: Child,
@@ -83,10 +83,10 @@ fn healthy(instance: &str) -> bool {
 
 fn failure_message(code: Option<i32>) -> String {
     match code {
-        Some(10) => "Your data is in use by another copy of Hercules Analytics. Close it and try again.".into(),
-        Some(11) => "The saved data could not be opened. Restore a backup from the File menu.".into(),
+        Some(10) => DATA_IN_USE.into(),
+        Some(11) => "The saved data could not be opened. You can restore a backup through Recovery options.".into(),
         Some(12) => format!("Another program is using port {PORT}. If Hercules Analytics is running from a terminal, close it."),
-        _ => "Hercules Analytics could not start. See the log folder in the File menu.".into(),
+        _ => "Hercules Analytics could not start.".into(),
     }
 }
 
@@ -133,7 +133,7 @@ fn start(app: &AppHandle) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(100));
     }
     stop(app);
-    Err("Hercules Analytics took too long to start. See the log folder in the File menu.".into())
+    Err("Hercules Analytics took too long to start.".into())
 }
 
 /// Ask the server to finish; end it if it does not within a few seconds.
@@ -169,6 +169,47 @@ fn show_app(app: &AppHandle) {
     }
 }
 
+fn recovery_dialog(app: &AppHandle, text: &str, [first, second, back]: [&str; 3]) -> Option<String> {
+    match app.dialog().message(text).title(APP_NAME)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(first.into(), second.into(), back.into()))
+        .blocking_show_with_result()
+    {
+        MessageDialogResult::Custom(choice) => Some(choice),
+        _ => None,
+    }
+}
+
+fn retry_startup(app: &AppHandle, message: &str) -> bool {
+    let option = if message == DATA_IN_USE { "Open log folder" } else { "Recovery options" };
+    loop {
+        match recovery_dialog(app, message, ["Try again", option, "Quit"]).as_deref() {
+            Some("Try again") => return true,
+            Some("Open log folder") => { open_logs(app); continue; }
+            Some("Recovery options") => {}
+            _ => return false,
+        }
+        match recovery_dialog(app, "Open the logs or recover your saved data.", ["Recover data", "Open log folder", "Back"]).as_deref() {
+            Some("Open log folder") => open_logs(app),
+            Some("Recover data") => {
+                let choice = recovery_dialog(app, "Choose where to recover your data from.", ["Restore backup", "Import existing data", "Back"]);
+                let action = match choice.as_deref() {
+                    Some("Restore backup") => "restore",
+                    Some("Import existing data") => "import",
+                    _ => continue,
+                };
+                if let Some(result) = perform_data_action(app, action) {
+                    let recovered = result.is_ok();
+                    show_data_result(app, result);
+                    if recovered {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Start, offering another try on failure, and quit if the user declines.
 fn start_or_quit(app: &AppHandle) {
     loop {
@@ -176,7 +217,7 @@ fn start_or_quit(app: &AppHandle) {
             Ok(()) => return show_app(app),
             Err(message) => {
                 stop(app);
-                if !confirm(app, message, "Try again", "Quit") {
+                if !retry_startup(app, &message) {
                     return app.exit(1);
                 }
             }
@@ -235,36 +276,51 @@ fn replace_data(app: &AppHandle, flag: &str, source: &PathBuf) -> Result<Option<
     Ok(had_data.then_some(aside))
 }
 
-fn data_action(app: AppHandle, action: &str) {
-    let shell = app.state::<Arc<Shell>>().inner().clone();
-    let Ok(_busy) = shell.busy.try_lock() else { return };
+fn perform_data_action(app: &AppHandle, action: &str) -> Option<Result<String, String>> {
     let dialog = app.dialog().file();
     let chosen = match action {
         "backup" => dialog.set_file_name("hercules-backup.sqlite3").blocking_save_file(),
         "restore" => dialog.add_filter("Backup", &["sqlite3"]).blocking_pick_file(),
-        _ => dialog.set_title("Choose the old data folder").blocking_pick_folder(),
+        "import" => dialog.set_title("Choose the old data folder").blocking_pick_folder(),
+        _ => return None,
     };
-    let Some(path) = chosen.and_then(|path| path.into_path().ok()) else { return };
+    let path = chosen.and_then(|path| path.into_path().ok())?;
     if action != "backup"
-        && !confirm(&app, "This replaces the data shown in the app. Your current data is kept in a separate folder.", "Continue", "Cancel")
+        && !confirm(app, "This replaces the data shown in the app. Your current data is kept in a separate folder.", "Continue", "Cancel")
     {
-        return;
+        return None;
     }
-    stop(&app);
-    let result = match action {
-        "backup" => run_command(&app, "--backup", &path).map(|()| "Backup saved.".to_string()),
-        other => replace_data(&app, if other == "restore" { "--restore" } else { "--import-from" }, &path).map(|kept| {
+    stop(app);
+    Some(match action {
+        "backup" => run_command(app, "--backup", &path).map(|()| "Backup saved.".to_string()),
+        other => replace_data(app, if other == "restore" { "--restore" } else { "--import-from" }, &path).map(|kept| {
             let done = if other == "restore" { "Backup restored. Enter account passwords again." } else { "Data imported." };
             match kept {
                 Some(folder) => format!("{done}\nThe previous data is in {}", folder.display()),
                 None => done.to_string(),
             }
         }),
-    };
-    start_or_quit(&app);
+    })
+}
+
+fn show_data_result(app: &AppHandle, result: Result<String, String>) {
     match result {
-        Ok(message) => tell(&app, MessageDialogKind::Info, message),
-        Err(message) => tell(&app, MessageDialogKind::Error, message),
+        Ok(message) => tell(app, MessageDialogKind::Info, message),
+        Err(message) => tell(app, MessageDialogKind::Error, message),
+    }
+}
+
+fn data_action(app: AppHandle, action: &str) {
+    let shell = app.state::<Arc<Shell>>().inner().clone();
+    let Ok(_busy) = shell.busy.try_lock() else { return };
+    let Some(result) = perform_data_action(&app, action) else { return };
+    start_or_quit(&app);
+    show_data_result(&app, result);
+}
+
+fn open_logs(app: &AppHandle) {
+    if app.opener().open_path(log_dir(app).to_string_lossy(), None::<&str>).is_err() {
+        tell(app, MessageDialogKind::Error, "Could not open the log folder.");
     }
 }
 
@@ -304,9 +360,34 @@ fn is_app_url(url: &Url) -> bool {
     url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == Some(PORT)
 }
 
+const DESKTOP_PREFIX: &str = "/__desktop/";
+
+fn desktop_action(url: &Url) -> Option<&str> {
+    if !is_app_url(url) || !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    match url.path().strip_prefix(DESKTOP_PREFIX)? {
+        action @ ("backup" | "restore" | "import" | "logs" | "check-updates" | "quit" | "browse-terminal") => Some(action),
+        _ => None,
+    }
+}
+
 fn open_outside(app: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "http" | "https") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    }
+}
+
+/// Let the person pick an MT5 folder and hand its path to the page that asked.
+fn browse_terminal(app: &AppHandle, label: &str) {
+    let mut dialog = app.dialog().file().set_title("Choose your MetaTrader 5 folder");
+    if let Some(programs) = std::env::var_os("ProgramFiles") {
+        dialog = dialog.set_directory(programs);
+    }
+    let Some(path) = dialog.blocking_pick_folder().and_then(|path| path.into_path().ok()) else { return };
+    let Ok(detail) = serde_json::to_string(&path.to_string_lossy()) else { return };
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('hercules:folder', {{ detail: {detail} }}))"));
     }
 }
 
@@ -314,16 +395,28 @@ fn open_outside(app: &AppHandle, url: &Url) {
 fn open_window(app: &AppHandle, label: String, url: WebviewUrl) -> tauri::Result<()> {
     let navigation = app.clone();
     let requests = app.clone();
+    let own = label.clone();
+    let version = shown(&app.package_info().version.to_string());
+    let version = serde_json::to_string(&version).expect("could not encode the app version");
     WebviewWindowBuilder::new(app, label, url)
         .title(APP_NAME)
         .inner_size(1280.0, 860.0)
         .min_inner_size(800.0, 600.0)
         .zoom_hotkeys_enabled(true)
-        .initialization_script("window.herculesDesktop = true") // shows the Updates section in Settings
+        .initialization_script(format!("window.herculesDesktop = true; window.herculesDesktopVersion = {version};"))
         .on_navigation(move |url| {
-            if is_app_url(url) && url.path() == "/__desktop/check-updates" {
-                let app = navigation.clone();
-                std::thread::spawn(move || check_for_updates(app));
+            if is_app_url(url) && url.path().starts_with(DESKTOP_PREFIX) {
+                if let Some(action) = desktop_action(url) {
+                    let (app, label, action) = (navigation.clone(), own.clone(), action.to_string());
+                    std::thread::spawn(move || match action.as_str() {
+                        "backup" | "restore" | "import" => data_action(app, &action),
+                        "logs" => open_logs(&app),
+                        "check-updates" => check_for_updates(app),
+                        "quit" => app.exit(0),
+                        "browse-terminal" => browse_terminal(&app, &label),
+                        _ => {}
+                    });
+                }
                 return false;
             }
             // The loading page, blank frames and our own server stay inside.
@@ -335,6 +428,9 @@ fn open_window(app: &AppHandle, label: String, url: WebviewUrl) -> tauri::Result
         })
         .on_new_window(move |url, _features| {
             if is_app_url(&url) {
+                if url.path().starts_with(DESKTOP_PREFIX) {
+                    return NewWindowResponse::Deny;
+                }
                 let app = requests.clone();
                 let number = app.state::<Arc<Shell>>().windows.fetch_add(1, Ordering::Relaxed);
                 // Creating a window from inside this callback can deadlock on Windows.
@@ -348,27 +444,6 @@ fn open_window(app: &AppHandle, label: String, url: WebviewUrl) -> tauri::Result
         })
         .build()?;
     Ok(())
-}
-
-fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
-    let file = Submenu::with_items(
-        app,
-        "File",
-        true,
-        &[
-            &item("backup", "Back up…")?,
-            &item("restore", "Restore backup…")?,
-            &item("import", "Import existing data…")?,
-            &PredefinedMenuItem::separator(app)?,
-            &item("logs", "Open log folder")?,
-            &PredefinedMenuItem::separator(app)?,
-            &item("quit", "Quit")?,
-        ],
-    )?;
-    let about = format!("About version {}", shown(&app.package_info().version.to_string()));
-    let help = Submenu::with_items(app, "Help", true, &[&item("update", "Check for updates")?, &item("about", &about)?])?;
-    Menu::with_items(app, &[&file, &help])
 }
 
 fn main() {
@@ -388,7 +463,6 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             open_window(&handle, "main".into(), WebviewUrl::App("index.html".into()))?;
-            app.get_webview_window("main").unwrap().set_menu(menu(&handle)?)?;
             // Quiet by design: being offline or having no release yet must never bother the user.
             let updates = handle.clone();
             std::thread::spawn(move || loop {
@@ -406,28 +480,6 @@ fn main() {
                 watch(handle);
             });
             Ok(())
-        })
-        .on_menu_event(|app, event| {
-            let app = app.clone();
-            match event.id().as_ref() {
-                "quit" => app.exit(0),
-                "update" => {
-                    let app = app.clone();
-                    std::thread::spawn(move || check_for_updates(app));
-                }
-                "logs" => {
-                    let _ = app.opener().open_path(log_dir(&app).to_string_lossy(), None::<&str>);
-                }
-                "about" => {
-                    let version = shown(&app.package_info().version.to_string());
-                    app.dialog().message(format!("{APP_NAME} {version}")).title(APP_NAME).show(|_| {});
-                }
-                action @ ("backup" | "restore" | "import") => {
-                    let action = action.to_string();
-                    std::thread::spawn(move || data_action(app, &action));
-                }
-                _ => {}
-            }
         })
         .on_window_event(|window, event| {
             // Closing the main window quits, including any extra page windows.
@@ -450,4 +502,28 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_actions_use_only_exact_local_urls() {
+        let local = format!("http://127.0.0.1:{PORT}{DESKTOP_PREFIX}");
+        for action in ["backup", "restore", "import", "logs", "check-updates", "quit", "browse-terminal"] {
+            assert_eq!(desktop_action(&Url::parse(&format!("{local}{action}")).unwrap()), Some(action));
+        }
+        for url in [
+            format!("{local}restore?path=somewhere"),
+            format!("{local}restore#selected"),
+            format!("{local}restore/"),
+            format!("{local}other"),
+            format!("http://localhost:{PORT}{DESKTOP_PREFIX}restore"),
+            format!("https://127.0.0.1:{PORT}{DESKTOP_PREFIX}restore"),
+            format!("http://user@127.0.0.1:{PORT}{DESKTOP_PREFIX}restore"),
+        ] {
+            assert_eq!(desktop_action(&Url::parse(&url).unwrap()), None, "{url}");
+        }
+    }
 }

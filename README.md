@@ -14,7 +14,7 @@ It is **read-only**. The app never places, changes or closes an order, and a tes
 | **Trading activity** | Searchable, filterable, sortable tables of closed positions, open positions, orders and deals. Closed and open positions show how far price got toward the stop loss and take profit. Select 2 to 4 records to open them side by side. |
 | **Performance** | Daily and monthly results with a bar chart. Click a day or month to see the closed positions in it. |
 | **Hercules Runs** | Optional. Run history and outcomes from a Hercules trading bot ledger (see [Optional sources](#optional-sources)). |
-| **Journal** | Day, week, month and per-position notes in Markdown, with mood, rule adherence, trade rating and tags. |
+| **Journal** | Formatted notes for days, weeks, months and positions, with mood, rule adherence, trade rating and tags. Notes are stored as Markdown. |
 | **Settings** | Connected accounts, trading sessions, reporting time zone and display preferences. |
 
 Position pages also show the price path while the position was open, time in profit, giveback from peak, and quote coverage. Every number says when its source data is partial or missing instead of guessing.

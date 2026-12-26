@@ -46,8 +46,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border: 1px solid var(--analytics-divider);
+  border: 1px solid var(--analytics-control-border);
   border-radius: 8px;
+  background: light-dark(transparent, var(--analytics-control-tint));
   padding-inline: 10px;
   cursor: pointer;
 }

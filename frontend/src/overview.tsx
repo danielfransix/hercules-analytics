@@ -1,3 +1,4 @@
+import { ScrollTable } from "./components/molecules/ScrollTable";
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChartNoAxesColumn, Info, Minus, Plus } from "lucide-react";
 import { accountApi, accountUrl, get, useResource, type SourceState } from "./api";
@@ -13,7 +14,7 @@ import type { RouteProps } from "./shell";
 
 type Scope = { from: string | null; to: string | null; zone: string };
 type Point = { at: string; net: string; cumulativeNet: string };
-type Bucket = { key: string; label: string; closedCount: number; knownCount: number; net: string | null };
+type Bucket = { key: string; label: string; closedCount: number; knownCount: number; net: string | null; wins: number; losses: number; winRate: string | null };
 type PatternBucket = { key: string; label: string; count: number };
 type PatternPoint = { positionId: string; symbol: string | null; netRealized: string | null; peakLots: string | null; slPercent?: string | null; tpPercent?: string | null };
 type PatternSizeBand = { label: string; count: number; knownCount: number; net: string | null };
@@ -93,7 +94,7 @@ const sectionTitle = "text-base font-bold";
 // Separators sit on top of every row after the first, so no row (even the last visible one in a scroller) carries a bottom line.
 const rowDividers = "[&_tbody_tr:not(:first-child)>*]:border-t [&_tr>*]:border-divider";
 const table = `w-full border-collapse text-[13px] [&_th]:font-semibold [&_th]:text-muted [&_thead_th]:border-b [&_th]:px-4 [&_td]:px-4 [&_th]:py-2.5 [&_td]:py-3.5 ${rowDividers}`;
-const comparisonTable = `w-full border-collapse text-xs [&_thead]:bg-inset [&_th]:h-10 [&_td]:h-10 [&_th]:px-5 [&_td]:px-5 [&_th]:font-semibold [&_thead_th]:text-muted ${rowDividers}`;
+const comparisonTable = `w-full border-collapse text-xs [&_th]:h-10 [&_td]:h-10 [&_th]:px-5 [&_td]:px-5 [&_th]:font-semibold [&_thead_th]:text-muted ${rowDividers}`;
 const quietLink = "ha-link shrink-0";
 const reportButton = "ha-button whitespace-nowrap";
 const timeframes = [
@@ -233,10 +234,10 @@ function CumulativeTable({ points, frame, currency, zone, timestamp }: { points:
     <caption className="sr-only">Cumulative realized P&amp;L values · {zone}</caption>
     <thead><tr>
       <SortTh id="at" className="text-left" label={frame === "execution" ? "Booked at" : "Period end observation"} sort={sorted.sort} onSort={sorted.onSort} />
-      <SortTh id="net" className="text-right" label="Cumulative realized P&amp;L" sort={sorted.sort} onSort={sorted.onSort} />
+      <SortTh id="net" className="text-left" label="Cumulative realized P&amp;L" sort={sorted.sort} onSort={sorted.onSort} />
     </tr></thead>
     <tbody>{sorted.rows.map((point, i) => (
-      <tr key={`${point.at}-${i}`}><td><time dateTime={point.at}>{timestamp.format(new Date(point.at))}</time></td><td className={`text-right tabular-nums ${amountTone(point.cumulativeNet)}`}>{money(point.cumulativeNet, currency, true)}</td></tr>
+      <tr key={`${point.at}-${i}`}><td><time dateTime={point.at}>{timestamp.format(new Date(point.at))}</time></td><td className={`text-left tabular-nums ${amountTone(point.cumulativeNet)}`}>{money(point.cumulativeNet, currency, true)}</td></tr>
     ))}</tbody>
   </table>;
 }
@@ -247,10 +248,10 @@ function DailyTable({ rows, dayLabel, currency }: { rows: { at: string; net: num
     <caption className="sr-only">Booked net P&amp;L by trading day</caption>
     <thead><tr>
       <SortTh id="day" className="text-left" label="Day" sort={sorted.sort} onSort={sorted.onSort} />
-      <SortTh id="net" className="text-right" label="Net P&amp;L" sort={sorted.sort} onSort={sorted.onSort} />
+      <SortTh id="net" className="text-left" label="Net P&amp;L" sort={sorted.sort} onSort={sorted.onSort} />
     </tr></thead>
     <tbody>{sorted.rows.map((row) => (
-      <tr key={row.at}><th scope="row" className="text-left">{dayLabel.format(new Date(row.at))}</th><td className={`text-right tabular-nums ${amountTone(String(row.net))}`}>{money(String(row.net), currency, true)}</td></tr>
+      <tr key={row.at}><th scope="row" className="text-left">{dayLabel.format(new Date(row.at))}</th><td className={`text-left tabular-nums ${amountTone(String(row.net))}`}>{money(String(row.net), currency, true)}</td></tr>
     ))}</tbody>
   </table>;
 }
@@ -307,7 +308,7 @@ function HistoryChart({ points, currency, scope, frame, complete }: { points: Po
         <div className="relative">
         <svg viewBox="0 0 760 202" preserveAspectRatio="none" role="img" aria-labelledby={id} className="h-44 w-full text-[var(--analytics-chart-accent)] sm:h-[218px]">
           <title id={id}>Cumulative realized profit and loss in {currency} by {frame}</title>
-          {ticks.map((value) => <line key={value} x1="0" x2="760" y1={y(value)} y2={y(value)} stroke="var(--analytics-muted)" strokeDasharray={Math.abs(value) < interval / 100 ? undefined : "3 5"} vectorEffect="non-scaling-stroke" />)}
+          {ticks.map((value) => <line key={value} x1="0" x2="760" y1={y(value)} y2={y(value)} stroke={Math.abs(value) < interval / 100 ? "var(--analytics-muted)" : "var(--analytics-chart-grid)"} strokeDasharray={Math.abs(value) < interval / 100 ? undefined : "3 5"} vectorEffect="non-scaling-stroke" />)}
           {duration > 0 && <path d={`${path} V${y(0)} H0 Z`} fill="currentColor" fillOpacity=".12" />}
           <path d={path} stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" fill="none" vectorEffect="non-scaling-stroke" />
           {!duration && <circle cx="3" cy={y(values[values.length - 1])} r="3" fill="currentColor" />}
@@ -360,7 +361,7 @@ export function Overview(props: RouteProps) {
   const frame = timeframes.find(({ value }) => value === search.get("timeframe"))?.value ?? "day";
   const breakdown = breakdownTabs.find(({ id }) => id === search.get("breakdown"))?.id ?? "symbol";
   const breakdownRows = useTableSort(data?.breakdowns[breakdown] ?? [], {
-    label: (row) => row.label, closed: (row) => row.closedCount, net: (row) => row.net == null ? null : Number(row.net),
+    label: (row) => row.label, closed: (row) => row.closedCount, wins: (row) => row.wins, losses: (row) => row.losses, winRate: (row) => row.winRate == null ? null : Number(row.winRate), net: (row) => row.net == null ? null : Number(row.net),
   }, null, ["label"]);
   const compareQuery = scopeQuery(search, data?.scope);
   compareQuery.append("account", account.accountId);
@@ -385,7 +386,7 @@ export function Overview(props: RouteProps) {
 
   return (
     <div>
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-[calc(var(--space-page)-var(--space-section-half))]">
+      <header className="flex flex-wrap items-center justify-between gap-4 pb-(--space-page-title)">
         <div>
           <h1 aria-label="Account overview" className="text-2xl font-bold tracking-tight sm:text-[32px]">
             <button type="button" className="inline-flex cursor-pointer items-center gap-2" aria-controls={reportId} aria-expanded={!allCollapsed} aria-label={`Account overview. ${allCollapsed ? "Expand all sections" : "Collapse all sections"}`} disabled={!data} onClick={toggleSections}>
@@ -509,23 +510,29 @@ export function Overview(props: RouteProps) {
             <div className="mt-(--space-heading-content) space-y-(--space-item)">
               <SegmentedControl label="Group performance by" items={breakdownTabs.map(({ id, label }) => ({ value: id, label }))} value={breakdown} onValueChange={(value) => selectView("breakdown", value)} />
               {data.breakdowns[breakdown].length ? (
-                <div className="overflow-x-auto">
+                <ScrollTable>
                   <table className={table}>
                     <caption className="sr-only">Closed-position performance grouped {breakdownTabs.find(({ id }) => id === breakdown)?.label.toLowerCase()}</caption>
                     <thead><tr>
                       <SortTh id="label" className="text-left" label={<>{breakdownHeadings[breakdown]}{breakdown === "hour" && ` (${data.scope.zone})`}</>} sort={breakdownRows.sort} onSort={breakdownRows.onSort} />
-                      <SortTh id="closed" className="text-right" label="Closed" sort={breakdownRows.sort} onSort={breakdownRows.onSort} />
-                      <SortTh id="net" className="text-right" label="Net P&amp;L" sort={breakdownRows.sort} onSort={breakdownRows.onSort} />
+                      <SortTh id="closed" className="text-left" label="Closed" sort={breakdownRows.sort} onSort={breakdownRows.onSort} />
+                      <SortTh id="wins" className="text-left" label="Won" sort={breakdownRows.sort} onSort={breakdownRows.onSort} />
+                      <SortTh id="losses" className="text-left" label="Lost" sort={breakdownRows.sort} onSort={breakdownRows.onSort} />
+                      <SortTh id="winRate" className="text-left" label="Win rate" sort={breakdownRows.sort} onSort={breakdownRows.onSort} />
+                      <SortTh id="net" className="text-left" label="Net P&amp;L" sort={breakdownRows.sort} onSort={breakdownRows.onSort} />
                     </tr></thead>
                     <tbody>{breakdownRows.rows.map((row) => (
                       <tr key={row.key}>
                         <td><Link href={activityHref(props, data.scope, "closed", [breakdown, row.key])} navigate={navigate}>{row.label}<ArrowUpRight size={14} aria-hidden="true" /></Link></td>
-                        <td className="text-right tabular-nums">{row.closedCount}</td>
-                        <td className={`text-right tabular-nums ${amountTone(row.net)}`}>{money(row.net, data.currency, true)}{row.knownCount < row.closedCount && <span className="ml-2 text-xs text-muted">Partial</span>}</td>
+                        <td className="text-left tabular-nums">{row.closedCount}</td>
+                        <td className="text-left tabular-nums">{row.wins}</td>
+                        <td className="text-left tabular-nums">{row.losses}</td>
+                        <td className="text-left tabular-nums">{percent(row.winRate)}</td>
+                        <td className={`text-left tabular-nums ${amountTone(row.net)}`}>{money(row.net, data.currency, true)}{row.knownCount < row.closedCount && <span className="ml-2 text-xs text-muted">Partial</span>}</td>
                       </tr>
                     ))}</tbody>
                   </table>
-                </div>
+                </ScrollTable>
               ) : <Unavailable>No closed-position breakdown is available for this range.</Unavailable>}
             </div>
           </details>
@@ -580,17 +587,17 @@ function PositionPatternRows({ props, data, patterns }: { props: RouteProps; dat
         {coverage.sizeVsPnl === "unavailable" || !sizeVsPnl.some(({ count }) => count > 0)
           ? <p className="text-xs text-muted">Observed position size and P&amp;L are unavailable for this range.</p>
           : <>
-            <div className="overflow-x-auto">
+            <ScrollTable>
               <table className={table}>
                 <caption className="sr-only">Closed positions grouped by peak observed lots</caption>
-                <thead><tr><th scope="col" className="text-left">Peak observed lots</th><th scope="col" className="text-right">Closed</th><th scope="col" className="text-right whitespace-nowrap">Net P&amp;L</th></tr></thead>
+                <thead><tr><th scope="col" className="text-left">Peak observed lots</th><th scope="col" className="text-left">Closed</th><th scope="col" className="text-left whitespace-nowrap">Net P&amp;L</th></tr></thead>
                 <tbody>{sizeVsPnl.map(({ label, count, knownCount, net }) => <tr key={label}>
                   <th scope="row" className="text-left whitespace-nowrap">{label}</th>
-                  <td className="text-right tabular-nums">{count}</td>
-                  <td className={`text-right tabular-nums whitespace-nowrap ${amountTone(net)}`}>{count ? money(net, data.currency, true) : "—"}{knownCount < count && <span className="ml-2 text-xs text-muted">Partial</span>}</td>
+                  <td className="text-left tabular-nums">{count}</td>
+                  <td className={`text-left tabular-nums whitespace-nowrap ${amountTone(net)}`}>{count ? money(net, data.currency, true) : "—"}{knownCount < count && <span className="ml-2 text-xs text-muted">Partial</span>}</td>
                 </tr>)}</tbody>
               </table>
-            </div>
+            </ScrollTable>
             {link}
           </>}
       </section>
@@ -620,7 +627,7 @@ function PositionPatternRows({ props, data, patterns }: { props: RouteProps; dat
       </section>
       <section className={`${sectionStyle} border-t border-divider pt-(--space-item) lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5`}>
         <h3 className={sectionTitle}>Best and worst positions</h3>
-        {extremes.some(({ row }) => row) ? <div className="overflow-x-auto">
+        {extremes.some(({ row }) => row) ? <ScrollTable>
           <table className={table}>
             <thead><tr>{["Rank", "Symbol", "Position ID", "Net P&L", "SL progress", "TP progress", "Action"].map((label) => <th key={label} scope="col" className="text-left whitespace-nowrap">{label}</th>)}</tr></thead>
             <tbody>{extremes.map(({ label, row }) => row && <tr key={label}>
@@ -633,7 +640,7 @@ function PositionPatternRows({ props, data, patterns }: { props: RouteProps; dat
               <td className="whitespace-nowrap"><Link href={accountUrl(props.account.accountId, "positions", scopeQuery(props.search, data.scope), row.positionId)} navigate={props.navigate} className="ha-link">Open position<ArrowUpRight size={12} aria-hidden="true" /></Link></td>
             </tr>)}</tbody>
           </table>
-        </div> : <p className="text-xs text-muted">No realized position results to rank in this range.</p>}
+        </ScrollTable> : <p className="text-xs text-muted">No realized position results to rank in this range.</p>}
       </section>
     </div>
   </div>;
@@ -650,13 +657,13 @@ function sharedRanges(rows: Comparison[]) {
 
 function KeyMetrics({ label, rows }: { label: string; rows: [string, string][] }) {
   return (
-    <div className="overflow-x-auto">
+    <ScrollTable>
       <table className={table}>
         <caption className="sr-only">{label}</caption>
-        <thead><tr><th scope="col" className="text-left">Metric</th><th scope="col" className="text-right">Value</th></tr></thead>
-        <tbody>{rows.map(([name, value]) => <tr key={name}><th scope="row" className="text-left font-medium! text-foreground!">{name}</th><td className="text-right tabular-nums">{value}</td></tr>)}</tbody>
+        <thead><tr><th scope="col" className="text-left">Metric</th><th scope="col" className="text-left">Value</th></tr></thead>
+        <tbody>{rows.map(([name, value]) => <tr key={name}><th scope="row" className="text-left font-medium! text-foreground!">{name}</th><td className="text-left tabular-nums">{value}</td></tr>)}</tbody>
       </table>
-    </div>
+    </ScrollTable>
   );
 }
 
@@ -724,7 +731,7 @@ function ComparisonChart({ rows, normalized, frame, accountLabel }: {
       <div className="mr-2 ml-13 sm:mr-5 sm:ml-15">
         <div className="relative">
           <svg viewBox="0 0 760 202" preserveAspectRatio="none" role="img" aria-label={`Cumulative realized profit and loss by account in ${rows[0].currency}`} className="h-44 w-full sm:h-[218px]">
-            {ticks.filter((value) => value !== 0).map((value) => <line key={value} x1="0" x2="760" y1={y(value)} y2={y(value)} stroke="var(--analytics-muted)" strokeDasharray="3 5" vectorEffect="non-scaling-stroke" />)}
+            {ticks.filter((value) => value !== 0).map((value) => <line key={value} x1="0" x2="760" y1={y(value)} y2={y(value)} stroke="var(--analytics-chart-grid)" strokeDasharray="3 5" vectorEffect="non-scaling-stroke" />)}
             <line x1="0" x2="760" y1={y(0)} y2={y(0)} stroke="var(--analytics-muted)" vectorEffect="non-scaling-stroke" />
             {histories.map(({ accountId, points, source }, index) => {
               if (!points.length) return null;
@@ -817,7 +824,7 @@ export function Compare(props: RouteProps) {
   }
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-(--space-item)">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-(--space-page-title)">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link href={accountUrl(account.accountId, "overview", scopeQuery(search))} navigate={navigate} className={quietLink}><ArrowLeft size={14} aria-hidden="true" />Overview</Link>
@@ -867,7 +874,7 @@ export function Compare(props: RouteProps) {
       {report.loading && <p role="status" className="border-t border-divider py-(--space-section-half) text-sm text-muted">Loading comparison…</p>}
       {!editing && rows.length > 0 && (
         <>
-          <CollapsibleSection scope="compare" id="chart" title={normalized ? "Cumulative realized return" : "Cumulative realized P&L"} className="mt-[calc(var(--space-page)-var(--space-item)-var(--space-section-half))] min-w-0 border-t border-divider pt-(--space-section-half)">
+          <CollapsibleSection scope="compare" id="chart" title={normalized ? "Cumulative realized return" : "Cumulative realized P&L"} className="min-w-0 border-t border-divider pt-(--space-section-half)">
             <div className="grid gap-(--space-item)">
             <SegmentedControl label="Comparison metric" items={comparisonModes} value={normalized ? "normalized" : "absolute"} onValueChange={(value) => selectView("mode", value)} />
             {!normalized && currencies.length === 1 && <div className="flex flex-wrap items-center justify-between gap-3">
@@ -886,17 +893,17 @@ export function Compare(props: RouteProps) {
 
           <CollapsibleSection scope="compare" id="metrics" title="Performance metrics" className="min-w-0 border-t border-divider pt-(--space-section-half)">
             <div className="grid min-w-0 gap-(--space-item)">
-            <div className="overflow-x-auto">
+            <ScrollTable>
               <table className={comparisonTable}>
-                <thead><tr><th scope="col" className="text-left">Metric</th>{rows.map((row) => <th key={row.accountId} scope="col" className="text-right whitespace-nowrap">{accountLabel(row.accountId)} · {row.currency}</th>)}</tr></thead>
+                <thead className="bg-inset"><tr><th scope="col" className="text-left">Metric</th>{rows.map((row) => <th key={row.accountId} scope="col" className="text-left whitespace-nowrap">{accountLabel(row.accountId)} · {row.currency}</th>)}</tr></thead>
                 <tbody>{metricRows.map(({ label, value }) => (
                   <tr key={label}>
                     <th scope="row" className="text-left whitespace-nowrap">{label}</th>
-                    {rows.map((row) => <td key={row.accountId} className={`text-right tabular-nums whitespace-nowrap ${label === "Net P&L" ? amountTone(row.realizedNet) : label === "Normalized return" ? amountTone(row.normalizedReturn) : ""}`}>{value(row)}</td>)}
+                    {rows.map((row) => <td key={row.accountId} className={`text-left tabular-nums whitespace-nowrap ${label === "Net P&L" ? amountTone(row.realizedNet) : label === "Normalized return" ? amountTone(row.normalizedReturn) : ""}`}>{value(row)}</td>)}
                   </tr>
                 ))}</tbody>
               </table>
-            </div>
+            </ScrollTable>
             <details className="group/accounts px-5 py-2">
               <summary className="ha-button w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                 Open account overview
@@ -913,19 +920,19 @@ export function Compare(props: RouteProps) {
           <CollapsibleSection scope="compare" id="breakdowns" title="Performance breakdowns" className="min-w-0 border-t border-divider pt-(--space-section-half)">
             <div className="grid min-w-0 gap-(--space-item)">
             <SegmentedControl label="Group comparison by" items={compareBreakdowns.map(({ id, label }) => ({ value: id, label }))} value={breakdown} onValueChange={(value) => selectView("breakdown", value)} />
-            {buckets.size ? <div className="overflow-x-auto">
+            {buckets.size ? <ScrollTable>
               <table className={comparisonTable}>
-                <thead><tr><th scope="col" className="text-left">{breakdownHeadings[breakdown]}</th>{rows.map((row) => <th scope="col" key={row.accountId} className="text-right whitespace-nowrap">{accountLabel(row.accountId)}</th>)}</tr></thead>
+                <thead className="bg-inset"><tr><th scope="col" className="text-left">{breakdownHeadings[breakdown]}</th>{rows.map((row) => <th scope="col" key={row.accountId} className="text-left whitespace-nowrap">{accountLabel(row.accountId)}</th>)}</tr></thead>
                 <tbody>{[...buckets].map(([key, label]) => <tr key={key}>
                   <th scope="row" className="text-left whitespace-nowrap">{label}</th>
                   {rows.map((row) => {
                     const bucket = breakdownByAccount.get(row.accountId)?.get(key);
                     const net = bucket?.net ?? null;
-                    return <td key={row.accountId} className={`text-right tabular-nums whitespace-nowrap ${amountTone(net)}`}>{bucket ? <><Link href={activityHref(props, row.scope, "closed", [breakdown, key], row.accountId)} navigate={navigate}>{money(net, row.currency, true)}<ArrowUpRight size={14} aria-hidden="true" /></Link>{bucket.knownCount < bucket.closedCount && <span className="ml-2 text-xs text-muted">Partial</span>}</> : "—"}</td>;
+                    return <td key={row.accountId} className={`text-left tabular-nums whitespace-nowrap ${amountTone(net)}`}>{bucket ? <><Link href={activityHref(props, row.scope, "closed", [breakdown, key], row.accountId)} navigate={navigate}>{money(net, row.currency, true)}<ArrowUpRight size={14} aria-hidden="true" /></Link>{bucket.knownCount < bucket.closedCount && <span className="ml-2 text-xs text-muted">Partial</span>}</> : "—"}</td>;
                   })}
                 </tr>)}</tbody>
               </table>
-            </div> : <Unavailable>No closed-position breakdown is available for these accounts.</Unavailable>}
+            </ScrollTable> : <Unavailable>No closed-position breakdown is available for these accounts.</Unavailable>}
             </div>
           </CollapsibleSection>
         </>
@@ -942,13 +949,13 @@ function ComparisonTable({ rows, accountLabel, zone, frame }: { rows: ChartRow[]
   const sorted = useTableSort(rows, { account: (row) => accountLabel(row.accountId), at: (row) => Date.parse(row.at), net: (row) => Number(row.cumulativeNet) }, null, ["account"]);
   return <table className={comparisonTable}>
     <caption className="sr-only">Cumulative realized P&amp;L by account · {zone}</caption>
-    <thead><tr>
+    <thead className="bg-inset"><tr>
       <SortTh id="account" className="text-left" label="Account" sort={sorted.sort} onSort={sorted.onSort} />
       <SortTh id="at" className="text-left" label="Recorded through" sort={sorted.sort} onSort={sorted.onSort} />
-      <SortTh id="net" className="text-right" label="Cumulative realized P&L" sort={sorted.sort} onSort={sorted.onSort} />
+      <SortTh id="net" className="text-left" label="Cumulative realized P&L" sort={sorted.sort} onSort={sorted.onSort} />
     </tr></thead>
     <tbody>{sorted.rows.map((row, index) => <tr key={`${row.accountId}-${row.at}-${index}`}>
-      <th scope="row" className="text-left">{accountLabel(row.accountId)}</th><td>{dates.format(new Date(row.at))}</td><td className="text-right tabular-nums">{money(row.cumulativeNet, row.currency, true)}</td>
+      <th scope="row" className="text-left">{accountLabel(row.accountId)}</th><td>{dates.format(new Date(row.at))}</td><td className="text-left tabular-nums">{money(row.cumulativeNet, row.currency, true)}</td>
     </tr>)}</tbody>
   </table>;
 }
@@ -991,7 +998,7 @@ export function ChartDataPage(props: RouteProps) {
       .map((point) => ({ accountId: row.accountId, currency: row.currency, at: point.at, cumulativeNet: point.cumulativeNet })));
     table = flat.length ? <ComparisonTable rows={flat} zone={zone} frame={frame} accountLabel={(id) => accounts.find((entry) => entry.accountId === id)?.label ?? "Account"} /> : null;
   }
-  return <section className="grid min-w-0 gap-(--space-item)">
+  return <section className="grid min-w-0 gap-(--space-page-title)">
     <header className="grid gap-(--space-title-caption)">
       <a className="inline-flex w-fit items-center gap-2 text-xs font-semibold text-muted hover:text-foreground" href={back}><ArrowLeft size={14} aria-hidden="true" />{comparing ? "Compare accounts" : "Account overview"}</a>
       <h1 className="text-2xl font-bold tracking-tight sm:text-[32px]">{title}</h1>
@@ -999,6 +1006,6 @@ export function ChartDataPage(props: RouteProps) {
     </header>
     {loading && !data && !compare.data && <p role="status" className="text-sm text-muted">Loading chart data…</p>}
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-    {table ? <div className="overflow-x-auto">{table}</div> : !loading && !error && <Unavailable>No booked trading results to show for this range.</Unavailable>}
+    {table ? <ScrollTable>{table}</ScrollTable> : !loading && !error && <Unavailable>No booked trading results to show for this range.</Unavailable>}
   </section>;
 }

@@ -1,3 +1,4 @@
+import { ScrollTable } from "./components/molecules/ScrollTable";
 import { ArrowRight } from "lucide-react";
 import { accountApi, accountUrl, useResource, type SourceState } from "./api";
 import { amountCell, dateScope, headingClass, tableClass } from "./activity";
@@ -42,7 +43,7 @@ export function Performance(props: RouteProps) {
   const peak = Math.max(1, ...rows.map((row) => Math.abs(Number(row.net))));
   const chart = [...rows].reverse();
   return (
-    <section className="grid min-w-0 gap-(--space-page)">
+    <section className="grid min-w-0 gap-(--space-page-title)">
       <header><h1 className={headingClass}>Performance</h1></header>
       <section className="grid min-w-0 gap-(--space-item)" aria-busy={resource.loading}>
         <SegmentedControl label="Period" value={tab}
@@ -66,13 +67,13 @@ export function Performance(props: RouteProps) {
               </div>;
             })}
           </div>
-          <div className="overflow-x-auto">
+          <ScrollTable>
             <table className={tableClass}>
               <caption className="sr-only">{monthly ? "Monthly" : "Daily"} performance</caption>
               <thead><tr><th scope="col">{monthly ? "Trading month" : "Trading day"}</th><th scope="col">Deals</th><th scope="col">Net P&L</th></tr></thead>
               <tbody>{rows.map((row) => {
                 const href = periodLink(props, row.period, monthly, resource.data?.scope);
-                return <tr key={row.period} className="hover:bg-inset">
+                return <tr key={row.period}>
                   <td><a href={href} className="ha-link whitespace-nowrap tabular-nums" onClick={(event) => {
                     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
                     event.preventDefault(); navigate(href);
@@ -82,7 +83,7 @@ export function Performance(props: RouteProps) {
                 </tr>;
               })}</tbody>
             </table>
-          </div>
+          </ScrollTable>
         </> : <p className="text-sm text-muted">{resource.loading ? "Loading…" : "No " + (monthly ? "months" : "days") + " with trading in this date range."}</p>}
       </section>
     </section>

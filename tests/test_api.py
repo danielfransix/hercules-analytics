@@ -45,6 +45,10 @@ class AnalyticsApiTest(TestCase):
             self.assertEqual(summary["expectancy"], "47.375")
             self.assertEqual(summary["averageWin"], "195.75")
             self.assertEqual(summary["averageLoss"], "-101.00")
+            # One winner and one loser: each group's win rate is its share of winners.
+            sides = summary["breakdowns"]["symbol"]
+            self.assertEqual(sum(float(row["winRate"]) * row["knownCount"] for row in sides), 1)
+            self.assertEqual((sum(row["wins"] for row in sides), sum(row["losses"] for row in sides)), (1, 1))
             start = summary["scope"]["from"]
             end = summary["scope"]["to"]
             status, comparison = api("GET", "/api/compare", {
@@ -114,6 +118,62 @@ class AnalyticsApiTest(TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(deal["related"][0]["kind"], "orders")
             self.assertEqual(deal["related"][1]["kind"], "positions")
+
+    def test_note_references_find_account_positions_and_orders_with_real_evidence(self):
+        with TemporaryDirectory() as directory:
+            storage = Storage(Path(directory) / "analytics.sqlite3")
+            root = Path(__file__).resolve().parents[1]
+            account, other = import_fixture(storage, root / "fixtures" / "mt5-hercules-v1.json")
+            api = AnalyticsApi(storage, fixture=True)
+            path = f'/api/accounts/{account["accountId"]}/note-references'
+            query = {"q": ["XAUusd"], "from": ["1999-01-01"], "to": ["1999-01-02"]}
+            status, result = api("GET", path, query, None)
+            self.assertEqual(status, 200)
+            rows = {row["id"]: row for row in result["rows"]}
+            self.assertEqual(rows["9007199254741002"], {
+                "kind": "position", "id": "9007199254741002", "symbol": "XAUUSD.synthetic",
+                "openedAt": "2026-01-13T14:00:00.105Z", "closedAt": "2026-01-13T15:00:00.106Z",
+                "netRealized": "-101.00",
+            })
+            self.assertEqual(rows["9007199254741003"]["openedAt"], "2026-01-13T23:00:00.107Z")
+            self.assertIsNone(rows["9007199254741003"]["closedAt"])
+            self.assertIsNone(rows["9007199254741003"]["netRealized"])
+            self.assertEqual(rows["9007199254742009"]["openedAt"], "2026-01-13T11:00:00.100Z")
+            self.assertEqual(rows["9007199254742009"]["closedAt"], "2026-01-13T11:15:00.101Z")
+            self.assertIsNone(rows["9007199254742009"]["netRealized"])
+            self.assertIsNone(rows["9007199254742008"]["closedAt"])
+            self.assertEqual(api("GET", path, {"q": ["#2009"]}, None), (200, {"rows": [rows["9007199254742009"]]}))
+            self.assertEqual(
+                api("GET", f'/api/accounts/{other["accountId"]}/note-references', {"q": ["9007199254742009"]}, None),
+                (200, {"rows": []}),
+            )
+
+    def test_note_references_limits_results_and_normalizes_order_setup(self):
+        with TemporaryDirectory() as directory:
+            storage = Storage(Path(directory) / "analytics.sqlite3")
+            account = storage.save_account("Broker-A", "1", "USD", clock_policy={
+                "basis": "WALL_TIME", "timezone": "UTC", "wall_shift_seconds": 3600,
+            })
+            account_id = account["accountId"]
+            closed = "2026-01-13T09:00:00.000Z"
+            native_setup = int(datetime.fromisoformat("2026-01-13T09:30:00+00:00").timestamp() * 1000)
+            orders = [
+                {"id": str(100 + number), "at": closed, "data": {"symbol": "EURUSD", "time_setup_msc": str(native_setup)}}
+                for number in range(30)
+            ]
+            storage.ingest_batch(
+                account_id, "orders", orders, expected_revision=0,
+                expected_account_revision=account["revision"], as_of=closed,
+            )
+            api = AnalyticsApi(storage, fixture=True)
+            path = f"/api/accounts/{account_id}/note-references"
+            self.assertEqual(len(api("GET", path, {}, None)[1]["rows"]), 24)
+            status, result = api("GET", path, {"q": ["100"]}, None)
+            self.assertEqual((status, result["rows"][0]), (200, {
+                "kind": "order", "id": "100", "symbol": "EURUSD", "openedAt": "2026-01-13T08:30:00.000Z",
+                "closedAt": closed, "netRealized": None,
+            }))
+            self.assertEqual(api("GET", path, {"q": ["x" * 129]}, None)[0], 400)
 
 
 class DeleteAccountTest(TestCase):

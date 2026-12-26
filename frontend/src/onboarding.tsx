@@ -1,14 +1,14 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { nicknameFor } from "./nickname";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Info, Minus, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Info, Minus, Plus, RefreshCw } from "lucide-react";
 import { accountApi, get, post, type Account, type SourceState } from "./api";
 import { Button } from "./components/atoms/Button";
 import { Combobox, type ComboboxOption } from "./components/molecules/Combobox";
-import { Dropdown } from "./components/atoms/Dropdown";
 import { Input } from "./components/atoms/Input";
 import { OFFSETS, offsetLabel, timeZoneChoices } from "./timezoneOffsets";
 import { displayZone } from "./displayZone";
 import { Field, FieldGroup } from "./components/molecules/Field";
+import { SetupFrame, Walkthrough, Welcome } from "./guided-setup";
 
 type Connection = {
   label: string;
@@ -114,7 +114,7 @@ const headings: Record<Exclude<Stage, "entry" | "checking">, string> = {
 
 type Facts = [label: string, value: string | undefined][];
 
-const columns = "grid min-w-0 items-start gap-(--space-section-half) lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
+const columns = "grid min-w-0 items-start gap-(--space-section-half) lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]";
 const detailsColumns = `${columns} border-t border-divider pt-(--space-section-half)`;
 const sectionHeading = "text-xl leading-snug font-bold";
 const fields = "grid items-start gap-x-5 gap-y-6 min-[640px]:grid-cols-2";
@@ -124,7 +124,7 @@ function FactRows({ facts }: { facts: Facts }) {
   return (
     <dl>
       {facts.map(([label, value]) => (
-        <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-4 border-b border-divider py-4 last:border-b-0">
+        <div key={label} className="grid grid-cols-[minmax(84px,auto)_minmax(0,1fr)] items-center gap-4 border-b border-divider py-4 last:border-b-0">
           <dt className="text-xs font-semibold text-muted">{label}</dt>
           <dd className="font-bold tabular-nums [overflow-wrap:anywhere]">{value ?? "—"}</dd>
         </div>
@@ -165,13 +165,14 @@ function brokerValue(form: Connection) {
 }
 
 function folderName(path: string) {
-  const parts = path.split(/[\/]/).filter(Boolean);
+  const parts = path.replaceAll("\\", "/").split("/").filter(Boolean);
   return parts.length > 1 ? parts[parts.length - 2] : path;
 }
 
 // Searchable terminal list, scanned once when the form opens. A pasted path stays available as a fallback.
-function TerminalPicker({ path, onPick, invalid, disabled }: {
-  path: string; onPick: (path: string) => void; invalid: boolean; disabled: boolean;
+function TerminalPicker({ path, onPick, invalid, disabled, guided, folder, folderError, onFolderError, continueAction }: {
+  path: string; onPick: (path: string, fromFolder?: boolean) => void; invalid: boolean; disabled: boolean; guided?: boolean;
+  folder?: string; folderError?: string; onFolderError: (message: string) => void; continueAction?: ReactNode;
 }) {
   const [choices, setChoices] = useState<TerminalChoices>();
   const [manual, setManual] = useState(false);
@@ -185,36 +186,90 @@ function TerminalPicker({ path, onPick, invalid, disabled }: {
     return () => { live = false; };
   }, []);
 
+  // The desktop app answers the browse request with the folder the person chose; cancelling sends nothing.
+  const picked = useRef(onPick);
+  picked.current = onPick;
+  const rejectFolder = useRef(onFolderError);
+  rejectFolder.current = onFolderError;
+  useEffect(() => {
+    const listen = (event: Event) => {
+      const selected = String((event as CustomEvent).detail);
+      const executable = selected.toLowerCase().endsWith("\\terminal64.exe") ? selected : `${selected.replace(/\\+$/, "")}\\terminal64.exe`;
+      picked.current(executable, true);
+    };
+    const invalidFolder = () => rejectFolder.current("Choose the installation folder that contains terminal64.exe.");
+    window.addEventListener("hercules:folder", listen);
+    window.addEventListener("hercules:folder-error", invalidFolder);
+    return () => {
+      window.removeEventListener("hercules:folder", listen);
+      window.removeEventListener("hercules:folder-error", invalidFolder);
+    };
+  }, []);
+  const browse = () => {
+    if ("herculesDesktop" in window) window.location.assign("/__desktop/browse-terminal");
+    else setManual(true);
+  };
+  const browseLabel = "herculesDesktop" in window ? "Browse folders" : "Enter a path manually";
+  const nothingFound = guided && choices && !choices.terminals.length && !path;
+
   const options: ComboboxOption[] = (choices?.terminals ?? []).map((terminal) => ({ value: terminal.path, label: terminal.label, description: terminal.path }));
   if (path && !options.some((option) => option.value === path)) options.unshift({ value: path, label: folderName(path), description: path });
   const emptyText = choices?.incomplete ? "No MT5 terminals found. Enter a path manually." : "No matching terminal.";
   return (
     <div className="grid min-w-0 gap-(--space-sub-heading)">
-      <FieldGroup label="Terminal" info="Choose the MT5 installation to read from (terminal64.exe), usually in Program Files.">
-        <Combobox label="Terminal" options={options} value={path} onValueChange={onPick} disabled={disabled} loading={!choices}
-          placeholder={choices ? `Search ${options.length} ${options.length === 1 ? "terminal" : "terminals"}` : "Searching Program Files…"} emptyText={emptyText}
-          footer={<Button variant="quiet" onClick={() => setManual(true)}>Enter a path manually</Button>} />
-      </FieldGroup>
+      {folderError && <div className="setup-alert grid gap-1 rounded-lg border border-danger px-4 py-4" role="alert">
+        <strong className="text-sm text-danger">Could not use this folder</strong>
+        <p className="text-sm text-muted">{folderError}</p>
+      </div>}
+      {folder ? <>
+        <div className="setup-status grid gap-1 rounded-lg border border-divider px-4 py-4" role="status">
+          <strong className="text-sm">{folder}</strong>
+          <p className="text-sm text-muted">Found terminal64.exe in this folder.</p>
+        </div>
+        <div className="setup-action-row">
+          {continueAction}
+          <Button variant="secondary" type="button" onClick={browse} disabled={disabled}>Change folder</Button>
+        </div>
+      </> : nothingFound ? <div className="grid justify-items-start gap-3">
+        {!folderError && <div className="setup-alert grid w-full gap-1 rounded-lg border border-danger px-4 py-4" role="alert">
+          <strong className="text-sm text-danger">No MT5 terminals found</strong>
+          <p className="text-sm text-muted">Select your MetaTrader 5 installation folder.</p>
+        </div>}
+        <Button variant="primary" type="button" onClick={browse} disabled={disabled}>{browseLabel}</Button>
+      </div> : <>
+        <FieldGroup label={guided ? "MT5 terminal" : "Terminal"} info="Choose the MT5 installation to read from (terminal64.exe), usually in Program Files.">
+          <Combobox label={guided ? "MT5 terminal" : "Terminal"} options={options} value={path} onValueChange={onPick} disabled={disabled} loading={!choices}
+            placeholder={!choices ? "Searching Program Files…" : guided ? "Choose a terminal" : `Search ${options.length} ${options.length === 1 ? "terminal" : "terminals"}`} emptyText={emptyText}
+            footer={guided ? undefined : <Button variant="quiet" onClick={() => setManual(true)}>Enter a path manually</Button>} />
+        </FieldGroup>
+        {guided && <Button variant="quiet" type="button" className="w-fit" onClick={browse} disabled={disabled}>{browseLabel}</Button>}
+      </>}
       {manual && <Field label="Path to terminal64.exe">
         <Input autoComplete="off" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="C:\Program Files\MetaTrader 5\terminal64.exe"
           onBlur={() => typed.trim() && typed.trim() !== path && onPick(typed.trim())}
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (typed.trim()) onPick(typed.trim()); } }} />
       </Field>}
-      {invalid && <p className="text-xs text-danger">Check the executable path and try again.</p>}
+      {invalid && !guided && <p className="text-xs text-danger">Check the executable path and try again.</p>}
+      {!folder && !nothingFound && continueAction && <div className="setup-action-row">{continueAction}</div>}
     </div>
   );
 }
 
 export function Onboarding({
-  initial, alternate, search, onCancel, onReady,
+  initial, alternate, search, onCancel, onReady, guided,
 }: {
   initial?: Account;
   alternate?: Account;
   search: URLSearchParams;
   onCancel?: () => void;
-  onReady: (account: Account) => void;
+  onReady: (account: Account, page?: "settings") => void;
+  /** The first-run flow: a welcome screen, then one step per screen. */
+  guided?: boolean;
 }) {
+  const [step, setStep] = useState(0); // guided only: 0 is the welcome screen
   const [form, setForm] = useState(() => startingForm(initial));
+  const [pickedFolder, setPickedFolder] = useState<string>();
+  const [folderError, setFolderError] = useState<string>();
   const [detected, setDetected] = useState<{ name: string; tradeAllowed: boolean; current: boolean } | null>(null);
   const [candidates, setCandidates] = useState<DetectedAccount[]>([]);
   const [focusPassword, setFocusPassword] = useState(0);
@@ -226,7 +281,7 @@ export function Onboarding({
   const [stage, setStage] = useState<Stage>("entry");
   const [verified, setVerified] = useState<VerifiedAccount>();
   const [saved, setSaved] = useState<Account>();
-  const [result, setResult] = useState<"empty" | "available" | "partial">("available");
+  const [result, setResult] = useState<"empty" | "available" | "partial" | "failed">("available");
   const [error, setError] = useState<ConnectionError>();
   const change = <K extends keyof Connection>(key: K, value: Connection[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -247,25 +302,50 @@ export function Onboarding({
     if (!candidate.current) setFocusPassword((count) => count + 1);
   }
 
+  function enterDifferentAccount() {
+    setForm((current) => ({ ...current, login: "", server: "", password: "", label: nicknameTouched ? current.label : "" }));
+    setDetected(null);
+    setError(undefined);
+  }
+
   const latestDetect = useRef(0);
-  async function detect(terminalPath = form.terminalPath) {
+  async function detect(terminalPath = form.terminalPath, fromFolder = false) {
     if (!terminalPath.trim()) return;
     const request = ++latestDetect.current; // a slower reply for an earlier terminal must not overwrite this one
-    setDetecting(true); setDetected(null); setCandidates([]); setError(undefined);
+    setDetecting(true);
+    setError(undefined);
+    setFolderError(undefined);
+    if (!fromFolder) {
+      setDetected(null);
+      setCandidates([]);
+    }
+
+    const accept = (options: DetectedAccount[], candidate?: DetectedAccount & { tradeAllowed?: boolean }) => {
+      if (fromFolder) {
+        setPickedFolder(folderName(terminalPath));
+        if (terminalPath !== form.terminalPath) enterDifferentAccount();
+      }
+      setForm((current) => ({ ...current, terminalPath }));
+      setCandidates(options);
+      const first = options.find((entry) => entry.current) ?? options[0];
+      if (first) pick(first, candidate?.tradeAllowed);
+    };
+
     try {
       const { account, accounts } = await post<{
         account?: (DetectedAccount & { tradeAllowed?: boolean }) | null; accounts?: DetectedAccount[];
       }>("/api/detect", { terminalPath: terminalPath.trim() });
       if (request !== latestDetect.current) return;
-      setForm((current) => ({
-        ...current, terminalPath,
-      }));
-      const list = accounts?.length ? accounts : account ? [{ ...account, current: true }] : [];
-      setCandidates(list);
-      const first = list.find((entry) => entry.current) ?? list[0];
-      if (first) pick(first, account?.tradeAllowed);
+      accept(accounts?.length ? accounts : account ? [{ ...account, current: true }] : [], account ?? undefined);
     } catch (failure) {
-      if (request === latestDetect.current) setError(verificationError(failure));
+      if (request !== latestDetect.current) return;
+      const reason = failure instanceof Error ? failure.message : "";
+      if (guided && (reason === "noAccountInTerminal" || reason === "terminalDisconnected")) {
+        if (!fromFolder) enterDifferentAccount();
+        accept([]);
+      } else if (fromFolder) {
+        setFolderError(reason === "terminalMissing" ? "Choose the installation folder that contains terminal64.exe." : connectionMessage(failure));
+      } else setError(verificationError(failure));
     } finally { if (request === latestDetect.current) setDetecting(false); }
   }
 
@@ -296,6 +376,10 @@ export function Onboarding({
   }
 
   function setBrokerChoice(value: string) {
+    if (guided) {
+      brokerRequest.current++;
+      setClockStatus(null);
+    }
     setDetectedFixed(false);
     if (value.startsWith("z:")) setForm((current) => ({ ...current, basis: "WALL_TIME", brokerZone: value.slice(2), shift: "0" }));
     else setBrokerOffset(Number(value.slice(2)));
@@ -314,7 +398,7 @@ export function Onboarding({
       if (request !== brokerRequest.current) return;
       setBrokerOffset(offsetSeconds);
       setDetectedFixed(offsetSeconds !== 0);
-      setClockStatus({ kind: "done", text: `Broker time is ${offsetLabel(offsetSeconds)}` });
+      setClockStatus({ kind: "done", text: guided ? `Broker clock detected: ${offsetLabel(offsetSeconds)}.` : `Broker time is ${offsetLabel(offsetSeconds)}` });
     } catch (failure) {
       if (request === brokerRequest.current) setClockStatus({ kind: "error", text: connectionMessage(failure) });
     }
@@ -339,11 +423,14 @@ export function Onboarding({
       const { account } = await post<{ account: VerifiedAccount }>("/api/verify", values);
       setVerified(account);
       setPasswordOk(true);
+      setStage("entry");
+      return true;
     } catch (failure) {
       change("password", "");
       setError(verificationError(failure));
+      setStage("entry");
+      return false;
     }
-    setStage("entry");
   }
 
   // The time zone step needs a live terminal session, so Connect only appears once the password is confirmed.
@@ -397,12 +484,13 @@ export function Onboarding({
       await importHistory(account);
     } catch (failure) {
       setVerified(undefined);
-      setError(verificationError(failure));
+      const problem = verificationError(failure);
+      setError(problem);
       change("password", "");
       setStage("entry");
+      setStep(problem.field === "terminalPath" ? 1 : 2);
     }
   }
-
 
   const clockInfo = "The time zone your broker stamps its history with. Pick a region if your broker follows daylight saving, so it adjusts automatically; a fixed offset never changes.";
   const showEntry = stage === "entry" || stage === "checking";
@@ -415,6 +503,150 @@ export function Onboarding({
   const isChecking = stage === "checking";
   const passwordError = error?.field === "password";
   const terminalError = error?.field === "terminalPath";
+  const currentCandidate = guided && candidates.find((candidate) => candidate.current);
+  const switchingAccount = detected ? !detected.current : !!(currentCandidate && form.login.trim() && form.server.trim() &&
+    (form.login.trim() !== currentCandidate.login || form.server.trim().toLowerCase() !== currentCandidate.server.toLowerCase()));
+
+  const terminalPicker = <TerminalPicker path={form.terminalPath} onPick={(path, fromFolder) => {
+                  if (!fromFolder) {
+                    setPickedFolder(undefined);
+                    change("terminalPath", path);
+                  }
+                  void detect(path, fromFolder);
+                }} invalid={terminalError} disabled={isChecking || detecting} guided={guided} folder={pickedFolder} folderError={folderError}
+                  onFolderError={setFolderError} continueAction={guided && <Button variant="primary" type="submit" disabled={!form.terminalPath || detecting}>
+                    {terminalError ? "Try again" : "Continue"}
+                  </Button>} />;
+  const readingAccounts = !initial && detecting && <span role="status" className="status-chip w-fit"><span className="status-dot" aria-hidden="true" />Reading accounts from this terminal…</span>;
+  const accountPicker = candidates.length > 0 && !initial && <FieldGroup label={guided ? "Account in this terminal" : "Account"}>
+                  <Combobox label="Account in this terminal" value={detected ? `${form.login}@${form.server}` : ""} placeholder={`Search ${candidates.length} ${candidates.length === 1 ? "account" : "accounts"}`}
+                    options={[
+                      ...candidates.map((entry) => ({ value: `${entry.login}@${entry.server}`, label: entry.login, description: [cleanName(entry.name), entry.server].filter(Boolean).join(" · "), badge: entry.current ? "Signed in" : undefined })),
+                      ...(guided ? [{ value: "", label: "Enter a different account" }] : []),
+                    ]}
+                    onValueChange={(value) => {
+                      if (guided && !value) enterDifferentAccount();
+                      else {
+                        const next = candidates.find((entry) => `${entry.login}@${entry.server}` === value);
+                        if (next) pick(next);
+                      }
+                    }} />
+                </FieldGroup>;
+  const credentialFields = <div className={guided ? "setup-fields" : fields}>
+                  <Field label="Account nickname"><Input autoComplete="off" value={form.label} onChange={(event) => { setNicknameTouched(true); change("label", event.target.value); }} placeholder="For example, Demo" maxLength={80} /></Field>
+                  <Field label="MT5 login"><Input inputMode="numeric" autoComplete="username" pattern="[1-9][0-9]*" required readOnly={!!initial || !!detected} value={form.login} placeholder="Enter MT5 login number" onChange={(event) => editIdentity("login", event.target.value)} /></Field>
+                  <Field label="Broker server"><Input autoComplete="off" required readOnly={!!initial || !!detected} value={form.server} placeholder="Enter broker server name" onChange={(event) => editIdentity("server", event.target.value)} maxLength={128} /></Field>
+                  {(<div className="ha-field">
+                    <label htmlFor="investor-password">Password</label>
+                    <div className="relative">
+                      <Input id="investor-password" type={passwordVisible ? "text" : "password"} autoComplete="current-password"
+                        aria-describedby={passwordError ? "password-error" : undefined} aria-invalid={passwordError || undefined}
+                        className={`w-full pr-11!${passwordError ? " border-danger!" : ""}`} placeholder={passwordError ? "Re-enter password" : guided ? "Enter your MT5 password" : "Enter password"}
+                        value={form.password} onChange={(event) => change("password", event.target.value)} maxLength={512} />
+                      <button type="button" className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-lg text-muted hover:text-foreground" onClick={() => setPasswordVisible(!passwordVisible)} aria-label={passwordVisible ? "Hide password" : "Show password"}>
+                        {passwordVisible ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                      </button>
+                    </div>
+                    {switchingAccount && <p className="mt-2 flex items-center gap-1.5 text-xs text-muted"><Info size={14} aria-hidden="true" />Signing in switches this terminal to this account.</p>}
+                    {passwordError && <p id="password-error" className="mt-(--space-tight) text-xs text-danger">Check your password and try again.</p>}
+                  </div>)}
+                </div>;
+  const timeZoneFields = <>
+    <div className={guided ? "setup-fields" : fields}>
+                  <FieldGroup label={guided ? "Symbol for clock detection" : "Symbol"} info="Pick a symbol you know is trading right now, so the terminal can tell us the broker's clock.">
+                    <Combobox label={guided ? "Symbol for clock detection" : "Symbol"} value={symbol} onValueChange={(name) => void readBrokerTime(name)} onOpen={() => void loadSymbols()}
+                      options={(symbols ?? []).map((entry) => ({ value: entry.name, label: entry.name, description: entry.description }))}
+                      loading={symbolsLoading} disabled={isChecking || !form.terminalPath.trim()}
+                      placeholder={form.terminalPath.trim() ? (guided ? "Choose an active symbol" : "Search symbols") : "Choose a terminal first"} emptyText="No matching symbol" />
+                  </FieldGroup>
+                  <FieldGroup label="Broker time zone" info={clockInfo}>
+                    <Combobox label="Broker time zone" options={timeZoneChoices(OFFSETS, broker)} value={broker} onValueChange={setBrokerChoice} placeholder="Search UTC offsets or regions" disabled={isChecking} />
+                  </FieldGroup>
+                </div>
+                {clockStatus && <span role={clockStatus.kind === "error" ? "alert" : "status"} className={`flex items-center gap-2 text-sm ${clockStatus.kind === "error" ? "text-danger" : "text-muted"}`}>
+                  {clockStatus.kind !== "error" && <span className="status-dot" aria-hidden="true" />}{clockStatus.text}</span>}
+                {!guided && detectedFixed && <p className="text-sm text-muted">Does your broker change its clock for daylight saving? Pick its region instead so it adjusts automatically.</p>}
+  </>;
+
+  if (guided) {
+    const busy = stage === "importing" || stage === "ready" || stage === "import-error";
+    if (!busy && step === 0) return <Welcome onStart={() => setStep(1)} />;
+    const problem = error && <div className="setup-alert grid gap-1 rounded-lg border border-danger px-4 py-4" role="alert">
+      <strong className="text-sm text-danger">{error.title}</strong>
+      <p className="text-sm text-muted">{error.detail}</p>
+    </div>;
+    const back = (to: number) => <Button variant="secondary" type="button" onClick={() => { setError(undefined); setStep(to); }}>Back</Button>;
+
+    if (busy) {
+      const connected = stage === "ready";
+      const summary = { available: "Trading history imported", partial: "Some history was imported", empty: "No trades in the selected range", failed: "History import still pending" }[result];
+      return (
+        <SetupFrame step={4} done={connected}
+          title={connected ? "Your first account is connected" : stage === "importing" ? "Importing your trading history" : "Account connected"}
+          subtitle={connected ? `${accountName} · ${summary}` : stage === "importing" ? "Hercules is reading the available history from MT5." : "Your account is saved, but its history could not be imported."}>
+          {stage === "importing" && <div className="setup-status grid gap-2 rounded-lg border border-divider px-4 py-4" role="status">
+            <strong className="flex items-center gap-2 text-sm">{saved && <Check size={17} className="text-(--analytics-success)" aria-hidden="true" />}{saved ? "Account verified" : "Saving your account"}</strong>
+            <p className="text-sm text-muted">Keep this window open while the first import runs.</p>
+            <progress className="h-2 w-full overflow-hidden rounded-full accent-accent" aria-label="Importing history" />
+          </div>}
+          {stage === "import-error" && saved && <>
+            {problem}
+            <div className="setup-action-row">
+              <Button variant="primary" onClick={() => { setError(undefined); void importHistory(saved); }}><RefreshCw size={16} aria-hidden="true" />Retry import</Button>
+              <Button variant="secondary" onClick={() => { setError(undefined); setResult("failed"); setStage("ready"); }}>Continue to setup guide</Button>
+            </div>
+          </>}
+          {connected && saved && <>
+            <Walkthrough />
+            <div className="setup-action-row setup-finish">
+              <Button variant="primary" onClick={() => onReady(saved)}>Go to dashboard</Button>
+              <Button variant="secondary" onClick={() => onReady(saved, "settings")}>Open Settings</Button>
+            </div>
+          </>}
+        </SetupFrame>
+      );
+    }
+
+    const screens = [
+      ["Connect your first account", "Choose the MetaTrader 5 installation that holds the account you want to connect."],
+      ["Verify your MT5 account", "Check the login and server, then enter your MT5 password."],
+      ["Set your broker time zone", "Hercules uses the broker clock to place trades at the right time in your reports."],
+    ];
+    const submit = async (event: FormEvent) => {
+      event.preventDefault();
+      if (step === 1) {
+        if (terminalError) await detect();
+        else if (form.terminalPath) {
+          setFolderError(undefined);
+          setStep(2);
+        }
+      } else if (step === 2) {
+        if (passwordOk || await checkPassword()) setStep(3);
+      } else if (!symbol) {
+        setClockStatus({ kind: "error", text: "Select a symbol to check your broker time zone." });
+      } else if (clockStatus?.kind !== "reading" && clockStatus?.kind !== "error") {
+        await confirm();
+      }
+    };
+    return (
+      <SetupFrame step={step} title={screens[step - 1][0]} subtitle={screens[step - 1][1]}>
+        {problem}
+        <form onSubmit={submit} className="setup-form" aria-busy={isChecking || detecting}>
+          <fieldset disabled={isChecking} className="grid min-w-0 gap-(--space-section-half)">
+            {step === 1 && <>{terminalPicker}{readingAccounts}</>}
+            {step === 2 && <>{accountPicker}{credentialFields}</>}
+            {step === 3 && <>{timeZoneFields}<p className="text-sm text-muted">
+              {clockStatus?.kind !== "done" && "If detection fails, try another active symbol or choose your broker time zone manually. "}Choose a region if your broker follows daylight saving.
+            </p></>}
+            {step > 1 && <div className="setup-action-row">
+              {step === 2 && <><Button variant="primary" type="submit" disabled={!form.login.trim() || !form.server.trim()}>{isChecking ? "Checking…" : passwordOk ? "Continue" : "Check password"}</Button>{back(1)}</>}
+              {step === 3 && <><Button variant="primary" type="submit">{isChecking ? "Connecting…" : "Connect and import"}</Button>{back(2)}</>}
+            </div>}
+          </fieldset>
+        </form>
+      </SetupFrame>
+    );
+  }
 
   const Body = onCancel ? "div" : "main";
   return (
@@ -445,36 +677,13 @@ export function Onboarding({
             <fieldset disabled={isChecking} className="grid min-w-0 gap-(--space-section-half)">
               <section className="grid gap-(--space-item)" aria-labelledby="mt5-terminal">
                 <h2 id="mt5-terminal" className={sectionHeading}>MT5 terminal</h2>
-                <TerminalPicker path={form.terminalPath} onPick={(path) => { change("terminalPath", path); setDetected(null); setCandidates([]); void detect(path); }}
-                  invalid={terminalError} disabled={isChecking || detecting} />
-                {!initial && detecting && <span role="status" className="status-chip w-fit"><span className="status-dot" aria-hidden="true" />Reading accounts from this terminal…</span>}
-                {candidates.length > 0 && !initial && <FieldGroup label="Account">
-                  <Combobox label="Account in this terminal" value={detected ? `${form.login}@${form.server}` : ""} placeholder={`Search ${candidates.length} ${candidates.length === 1 ? "account" : "accounts"}`}
-                    options={candidates.map((entry) => ({ value: `${entry.login}@${entry.server}`, label: entry.login, description: [cleanName(entry.name), entry.server].filter(Boolean).join(" · "), badge: entry.current ? "Signed in" : undefined }))}
-                    onValueChange={(value) => { const next = candidates.find((entry) => `${entry.login}@${entry.server}` === value); if (next) pick(next); }} />
-                </FieldGroup>}
+                {terminalPicker}
+                {readingAccounts}
+                {accountPicker}
               </section>
               <section className="grid gap-(--space-item) border-t border-divider pt-(--space-section-half)" aria-labelledby="account-credentials">
                 <h2 id="account-credentials" className={sectionHeading}>Account credentials</h2>
-                <div className={fields}>
-                  <Field label="Account nickname"><Input autoComplete="off" value={form.label} onChange={(event) => { setNicknameTouched(true); change("label", event.target.value); }} placeholder="For example, Demo" maxLength={80} /></Field>
-                  <Field label="MT5 login"><Input inputMode="numeric" autoComplete="username" pattern="[1-9][0-9]*" required readOnly={!!initial || !!detected} value={form.login} placeholder="Enter MT5 login number" onChange={(event) => editIdentity("login", event.target.value)} /></Field>
-                  <Field label="Broker server"><Input autoComplete="off" required readOnly={!!initial || !!detected} value={form.server} placeholder="Enter broker server name" onChange={(event) => editIdentity("server", event.target.value)} maxLength={128} /></Field>
-                  {(<div className="ha-field">
-                    <label htmlFor="investor-password">Password</label>
-                    <div className="relative">
-                      <Input id="investor-password" type={passwordVisible ? "text" : "password"} autoComplete="current-password"
-                        aria-describedby={passwordError ? "password-error" : undefined} aria-invalid={passwordError || undefined}
-                        className={`w-full pr-11!${passwordError ? " border-danger!" : ""}`} placeholder={passwordError ? "Re-enter password" : "Enter password"}
-                        value={form.password} onChange={(event) => change("password", event.target.value)} maxLength={512} />
-                      <button type="button" className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-lg text-muted hover:text-foreground" onClick={() => setPasswordVisible(!passwordVisible)} aria-label={passwordVisible ? "Hide password" : "Show password"}>
-                        {passwordVisible ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-                      </button>
-                    </div>
-                    {detected && !detected.current && <p className="mt-2 flex items-center gap-1.5 text-xs text-muted"><Info size={14} aria-hidden="true" />Signing in switches this terminal to this account.</p>}
-                    {passwordError && <p id="password-error" className="mt-(--space-tight) text-xs text-danger">Check your password and try again.</p>}
-                  </div>)}
-                </div>
+                {credentialFields}
                 {!initial && <div className="flex flex-wrap items-center gap-3">
                   <Button variant="secondary" type="button" disabled={isChecking || !form.login.trim() || !form.server.trim() || !form.terminalPath.trim()} onClick={() => void checkPassword()}>{isChecking ? "Checking…" : "Check password"}</Button>
                   {passwordOk && <span role="status" className="status-chip status-good"><span className="status-dot" aria-hidden="true" />Password confirmed</span>}
@@ -484,20 +693,7 @@ export function Onboarding({
 
               {(initial || passwordOk) && <section className="grid gap-(--space-item) border-t border-divider pt-(--space-section-half)" aria-labelledby="time-zone">
                 <h2 id="time-zone" className={sectionHeading}>Time zone</h2>
-                <div className={fields}>
-                  <FieldGroup label="Symbol" info="Pick a symbol you know is trading right now, so the terminal can tell us the broker's clock.">
-                    <Combobox label="Symbol" value={symbol} onValueChange={(name) => void readBrokerTime(name)} onOpen={() => void loadSymbols()}
-                      options={(symbols ?? []).map((entry) => ({ value: entry.name, label: entry.name, description: entry.description }))}
-                      loading={symbolsLoading} disabled={isChecking || !form.terminalPath.trim()}
-                      placeholder={form.terminalPath.trim() ? "Search symbols" : "Choose a terminal first"} emptyText="No matching symbol" />
-                  </FieldGroup>
-                  <FieldGroup label="Broker time zone" info={clockInfo}>
-                    <Combobox label="Broker time zone" options={timeZoneChoices(OFFSETS, broker)} value={broker} onValueChange={setBrokerChoice} placeholder="Search UTC offsets or regions" disabled={isChecking} />
-                  </FieldGroup>
-                </div>
-                {clockStatus && <span role={clockStatus.kind === "error" ? "alert" : "status"} className={`flex items-center gap-2 text-sm ${clockStatus.kind === "error" ? "text-danger" : "text-muted"}`}>
-                  {clockStatus.kind !== "error" && <span className="status-dot" aria-hidden="true" />}{clockStatus.text}</span>}
-                {detectedFixed && <p className="text-sm text-muted">Does your broker change its clock for daylight saving? Pick its region instead so it adjusts automatically.</p>}
+                {timeZoneFields}
               </section>}
 
               <div className={actions}>

@@ -28,6 +28,9 @@ function writeOpen(scope: string, id: string, open: boolean) {
   } catch { /* Expanding still works for this visit when storage is unavailable. */ }
 }
 
+/** Expand a section before its page is shown, so someone sent there finds it open. */
+export const openSection = (scope: string, id: string) => writeOpen(scope, id, true);
+
 export function useSectionOpen(scope: string, id: string) {
   const [open, setOpen] = useState(() => readOpen(scope, id));
 

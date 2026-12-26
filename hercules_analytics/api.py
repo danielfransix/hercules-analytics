@@ -246,6 +246,8 @@ class AnalyticsApi:
             return 200, self.connections.refresh(account_id, start, end)
         if method != "GET":
             return 404, {"error": "API route not found"}
+        if action == "note-references" and len(parts) == 4:
+            return 200, {"rows": reports.note_references(self.storage, account, _param(query, "q", ""))}
         if action == "status":
             sources = ("deals", "orders", "livePositions", "liveOrders", "accountSnapshot", "runs")
             return 200, {source: self.storage.sync_state(account_id, source) for source in sources}

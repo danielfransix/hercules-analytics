@@ -1,0 +1,160 @@
+.ha-rich-note {
+  min-width: 0;
+  border: 1px solid var(--analytics-control-border);
+  border-radius: 10px;
+}
+
+.ha-rich-note-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--analytics-divider);
+  background: light-dark(transparent, var(--analytics-inset));
+  border-radius: 9px 9px 0 0;
+}
+
+.ha-rich-note-toolbar .ha-icon-button {
+  width: 36px;
+  min-height: 36px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.ha-rich-note-toolbar .ha-icon-button:hover:not(:disabled) {
+  background: var(--analytics-inset);
+}
+
+.ha-rich-note-toolbar .ha-icon-button[aria-pressed="true"] {
+  color: var(--analytics-accent);
+  background: var(--analytics-accent-bg);
+}
+
+.ha-rich-note-list-start {
+  position: relative;
+  margin-inline-start: 9px;
+}
+
+.ha-rich-note-list-start::before {
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: -8px;
+  width: 1px;
+  background: var(--analytics-divider);
+  content: "";
+}
+
+.ha-rich-note-content {
+  position: relative;
+  min-height: 144px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.ha-rich-note-content:focus-visible {
+  outline: 2px solid var(--analytics-accent);
+  outline-offset: -2px;
+  border-radius: 0 0 9px 9px;
+}
+
+.ha-rich-note-content[data-empty]::before {
+  position: absolute;
+  color: var(--analytics-muted);
+  pointer-events: none;
+  content: attr(data-placeholder);
+}
+
+.ha-rich-note-content :is(ul, ol) { padding-inline-start: 1.5em; }
+.ha-rich-note-content ul { list-style-type: disc; }
+.ha-rich-note-content ol { list-style-type: decimal; }
+.ha-rich-note-content strong { font-weight: 700; }
+.ha-rich-note-content em { font-style: italic; }
+.ha-rich-note-content u { text-decoration: underline; }
+.ha-rich-note-content :is(h1, h2, h3, h4, h5, h6) { font-weight: 700; }
+.ha-rich-note-content :is(h1, h2) { font-size: 1.15em; }
+.ha-rich-note-content a { color: var(--analytics-accent); text-decoration: underline; }
+.ha-rich-note-content blockquote {
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--analytics-divider);
+  color: var(--analytics-muted);
+}
+
+.ha-rich-note-limit {
+  padding: 0 16px 12px;
+  color: var(--analytics-muted);
+  font-size: 12px;
+}
+
+.ha-note-reference-popup {
+  position: fixed;
+  visibility: hidden;
+  z-index: 110;
+  width: min(520px, calc(100vw - 24px));
+  overflow-y: auto;
+  border: 1px solid var(--analytics-control-border);
+  border-radius: 10px;
+  padding: 4px;
+  background: var(--analytics-panel);
+  color: var(--analytics-text);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 18%);
+}
+
+.ha-note-reference-heading,
+.ha-note-reference-empty {
+  padding: 9px 10px;
+  color: var(--analytics-muted);
+  font-size: 13px;
+}
+
+.ha-note-reference-heading {
+  font-weight: 600;
+}
+
+.ha-note-reference-option {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ha-note-reference-option[aria-selected="true"] {
+  background: var(--analytics-inset);
+  outline: 2px solid var(--analytics-accent);
+  outline-offset: -2px;
+}
+
+.ha-note-reference-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.ha-note-reference-title strong {
+  flex: none;
+}
+
+.ha-note-reference-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ha-note-reference-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--analytics-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ha-rich-note-content a[href^="/accounts/"] {
+  cursor: pointer;
+}

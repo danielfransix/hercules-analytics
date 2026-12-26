@@ -5,6 +5,7 @@ from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .broker_time import BrokerClock, DataUnavailable
 from .journal_settings import effective_sessions
 from .storage import Conflict
 
@@ -243,6 +244,64 @@ def positions(storage, account_id):
     )
 
 
+def note_references(storage, account, query):
+    search = query.strip().removeprefix("#").lower()
+    if len(search) > 128:
+        raise ValueError("Search is too long.")
+    account_id = account["accountId"]
+    states, rows = storage.note_reference_evidence(account_id, search, POSITION_DEALS, 24)
+    live = [row for row in rows if row["source"] == "livePositions"]
+    deals = [row for row in rows if row["source"] == "deals"]
+    live_opened = {row["id"]: row["at"] for row in live}
+    matches = []
+    for position in _position_rows(account_id, deals, states["deals"], live, states["livePositions"], []):
+        position_id = position["positionId"]
+        opened = position["openedAt"] or (live_opened.get(position_id) if position["state"] == "open" else None)
+        matches.append((position["closedAt"] or opened or position["asOf"], {
+            "kind": "position",
+            "id": position_id,
+            "symbol": position["symbol"],
+            "openedAt": opened,
+            "closedAt": position["closedAt"],
+            "netRealized": position["netRealized"] if position["state"] == "closed" else None,
+        }))
+
+    clock = BrokerClock(account["clockPolicy"])
+    orders = {}
+    for row in rows:
+        if row["source"] == "orders" or (row["source"] == "liveOrders" and row["id"] not in orders):
+            orders[row["id"]] = row
+    for order_id, row in orders.items():
+        live_order = row["source"] == "liveOrders"
+        opened = row["at"] if live_order else _order_setup_stamp(row["data"], clock)
+        matches.append((row["at"] or opened, {
+            "kind": "order",
+            "id": order_id,
+            "symbol": row["data"].get("symbol"),
+            "openedAt": opened,
+            "closedAt": None if live_order else row["at"],
+            # Broker profit is booked to a deal or position, not to an order.
+            "netRealized": None,
+        }))
+
+    matches.sort(key=lambda item: (item[1]["id"] == search, item[0] or "", len(item[1]["id"]), item[1]["id"]), reverse=True)
+    return [row for _, row in matches]
+
+
+def _order_setup_stamp(data, clock):
+    for field, scale in (("time_setup_msc", 1000), ("time_setup", 1)):
+        value = data.get(field)
+        if value in (None, 0, "0", ""):
+            continue
+        try:
+            stamp = clock.decode(float(value), milliseconds=scale == 1000) / scale
+            return _iso(datetime.fromtimestamp(stamp, timezone.utc))
+        except (ValueError, TypeError, DataUnavailable, OSError, OverflowError):
+            # Broker ambiguity must stay unknown rather than falling back to a less precise local time.
+            return None
+    return None
+
+
 def _measure(row):
     kind = row["data"].get("type")
     if kind in TRADES | COMMISSIONS:
@@ -267,15 +326,19 @@ def _breakdowns(closed, zone):
     groups = {name: {} for name in ("symbol", "session", "day", "side", "hour")}
     for row in closed:
         for name, (key, label) in _bucket_values(row, zone).items():
-            bucket = groups[name].setdefault(key, {"key": key, "label": label, "closedCount": 0, "net": ZERO, "positionIds": [], "knownCount": 0})
+            bucket = groups[name].setdefault(key, {"key": key, "label": label, "closedCount": 0, "net": ZERO, "positionIds": [], "knownCount": 0, "wins": 0, "losses": 0})
             bucket["closedCount"] += 1
             bucket["positionIds"].append(row["positionId"])
             if row["netRealized"] is not None:
                 bucket["net"] += Decimal(row["netRealized"])
                 bucket["knownCount"] += 1
+                bucket["wins"] += Decimal(row["netRealized"]) > 0
+                bucket["losses"] += Decimal(row["netRealized"]) < 0
     for buckets in groups.values():
         for bucket in buckets.values():
             bucket["net"] = _text(bucket["net"]) if bucket["knownCount"] else None
+            # Same definition as the overall figure: winners among positions with a known result.
+            bucket["winRate"] = _text(Decimal(bucket["wins"]) / bucket["knownCount"]) if bucket["knownCount"] else None
     return {name: list(buckets.values()) for name, buckets in groups.items()}
 
 

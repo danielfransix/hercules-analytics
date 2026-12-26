@@ -1,15 +1,19 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Activity, BarChart3, BookOpen, Grid, HelpCircle, Layers, LineChart, RefreshCw, Settings } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { BarChart3, BookOpen, Grid, HelpCircle, Layers, LineChart, RefreshCw, Settings } from "lucide-react";
 import { embedded, embeddedFirst } from "./sideBySide";
 import { accountApi, accountUrl, post, useEscape, useResource, type Account, type AccountList, type Page, type SourceState } from "./api";
 import { connectionMessage, Onboarding } from "./onboarding";
+import { openSection } from "./components/molecules/CollapsibleSection";
 import { Modal } from "./components/molecules/Modal";
 import { Toast } from "./components/molecules/Toast";
 import { Button } from "./components/atoms/Button";
+import { HerculesMark } from "./components/atoms/HerculesMark";
 import { Dropdown } from "./components/atoms/Dropdown";
 import { displayZone, useDisplayZone } from "./displayZone";
 import { DateRangeCalendar } from "./components/organisms/DateRangeCalendar";
 import { WorkspaceLayout } from "./components/templates/WorkspaceLayout";
+import { WorkspaceTabs, useWorkspaceTabs } from "./workspace-tabs";
+import { OpenWorkspaceTabContext } from "./workspace-tab-context";
 
 export type RouteProps = {
   account: Account;
@@ -214,11 +218,11 @@ function Sidebar({ account, currentPage, scope, fixture, onLeave }: {
   return (
     <aside className="sidebar">
       {account ? (
-        <a className="sidebar-brand brand-icon" href={accountUrl(account.accountId, "overview", scope)} aria-label="Hercules Analytics" onClick={onLeave}>
-          <Activity size={20} aria-hidden="true" />
+        <a className="sidebar-brand" href={accountUrl(account.accountId, "overview", scope)} aria-label="Hercules Analytics" onClick={onLeave}>
+          <HerculesMark />
         </a>
       ) : (
-        <span className="sidebar-brand brand-icon" aria-label="Hercules Analytics" role="img"><Activity size={20} aria-hidden="true" /></span>
+        <span className="sidebar-brand" aria-label="Hercules Analytics" role="img"><HerculesMark /></span>
       )}
       <nav aria-label="Workspace">
         {links.map(({ page, title, icon: Icon }) => (
@@ -267,18 +271,29 @@ export function Shell({ render }: { render: (props: RouteProps) => ReactNode }) 
     rosterRevision,
   );
 
-  function navigate(href: string, replace = false) {
-    if (href === window.location.pathname + window.location.search) return;
+  const navigate = useCallback((href: string, replace = false, workspaceTabId?: number) => {
+    const previous = window.history.state;
+    const tabId = workspaceTabId ?? previous?.workspaceTabId;
+    if (href === window.location.pathname + window.location.search && tabId === previous?.workspaceTabId) return;
     if (replace) {
-      window.history.replaceState(window.history.state, "", href);
+      window.history.replaceState({ ...previous, workspaceTabId: tabId }, "", href);
     } else {
-      window.history.replaceState({ ...window.history.state, scrollY: window.scrollY }, "");
-      window.history.pushState({ scrollY: 0 }, "", href);
+      window.history.replaceState({ ...previous, scrollY: window.scrollY }, "");
+      window.history.pushState({ scrollY: 0, workspaceTabId: tabId }, "", href);
       window.scrollTo(0, 0);
     }
     setRoute(browserRoute());
-  }
+  }, []);
 
+  const workspaceTabs = useWorkspaceTabs(
+    window.location.pathname + window.location.search,
+    account ? accountUrl(account.accountId, "overview", scopeOnly(reportSearch)) : undefined,
+    navigate,
+    !embedded && Boolean(account && route.accountId),
+  );
+
+  const openTabRef = useRef(workspaceTabs.open);
+  openTabRef.current = workspaceTabs.open;
   useEffect(() => {
     const previousRestoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
@@ -291,12 +306,14 @@ export function Shell({ render }: { render: (props: RouteProps) => ReactNode }) 
       frame = requestAnimationFrame(() => window.scrollTo(0, previousScroll));
     }
     const handleLink = (event: MouseEvent) => {
-      if (event.button || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      // Ctrl/Cmd+click opens the page in a new app tab instead of a new browser tab.
+      const newAppTab = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+      if (event.button || event.defaultPrevented || event.altKey || event.shiftKey || ((event.metaKey || event.ctrlKey) && !newAppTab)) return;
       const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
       if (!anchor || anchor.target || anchor.download || anchor.origin !== location.origin || anchor.hash || anchor.pathname.startsWith("/api/")) return;
       if (!anchor.pathname.startsWith("/accounts/") && anchor.pathname !== "/settings" && anchor.pathname !== "/") return;
       event.preventDefault();
-      navigate(anchor.pathname + anchor.search);
+      if (!(newAppTab && openTabRef.current(anchor.pathname + anchor.search))) navigate(anchor.pathname + anchor.search);
     };
     window.addEventListener("popstate", syncLocation);
     document.addEventListener("click", handleLink);
@@ -306,7 +323,7 @@ export function Shell({ render }: { render: (props: RouteProps) => ReactNode }) 
       document.removeEventListener("click", handleLink);
       history.scrollRestoration = previousRestoration;
     };
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
     if (!route.accountId && account && !enrolling) navigate(accountUrl(account.accountId, route.page, route.search), true);
@@ -316,12 +333,15 @@ export function Shell({ render }: { render: (props: RouteProps) => ReactNode }) 
     if (account && !fixture) window.localStorage.setItem("hercules-account", account.accountId);
   }, [account, fixture]);
 
-  function finishOnboarding(connected: Account) {
+  function finishOnboarding(connected: Account, page?: "settings") {
+    if (page === "settings") openSection("settings", "settings-account");
     setRecent(connected);
     setEnrolling(undefined);
     setRosterRevision((value) => value + 1);
     setRevision((value) => value + 1);
-    if (route.accountId === connected.accountId) {
+    if (page) {
+      navigate(accountUrl(connected.accountId, page, scopeOnly(route.search)), true);
+    } else if (route.accountId === connected.accountId) {
       navigate(accountUrl(connected.accountId, route.page, route.search, route.recordId ?? undefined), true);
     } else {
       navigate(accountUrl(connected.accountId, "overview", scopeOnly(route.search)), true);
@@ -375,6 +395,8 @@ export function Shell({ render }: { render: (props: RouteProps) => ReactNode }) 
     </main>
   );
   const scoped = scopeOnly(reportSearch);
+  // Nothing saved yet (first launch, or the app data was cleared): the guided setup takes the whole window.
+  if (!account && !accounts.length && !enrolling?.initial) return <Onboarding guided search={route.search} onReady={finishOnboarding} />;
   if (!account) return (
     <WorkspaceLayout sidebar={<Sidebar account={fallback} currentPage="settings" scope={scoped} fixture={fixture} onLeave={() => setEnrolling(undefined)} />}>
       <Onboarding initial={enrolling?.initial} alternate={fallback ?? accounts[0]} search={route.search} onReady={finishOnboarding} />
@@ -400,7 +422,8 @@ export function Shell({ render }: { render: (props: RouteProps) => ReactNode }) 
   // Inside a side-by-side pane only the page itself shows, with no sidebar or scope bar.
   if (embedded) return <main id="main-content" tabIndex={-1} className="workspace-content analytics-embed" data-first={embeddedFirst || undefined}>{render(routeProps)}</main>;
   return (
-    <WorkspaceLayout skipToContent sidebar={<Sidebar account={account} currentPage={currentPage} scope={scoped} fixture={fixture} />}>
+    <WorkspaceLayout skipToContent topBar={<WorkspaceTabs workspace={workspaceTabs} accounts={availableAccounts} />}
+      sidebar={<Sidebar account={account} currentPage={currentPage} scope={scoped} fixture={fixture} />}>
         <header className="scope-bar">
           <div className="scope-context">
             {route.page === "compare"
@@ -425,8 +448,10 @@ export function Shell({ render }: { render: (props: RouteProps) => ReactNode }) 
         {feedback && <Toast message={feedback.message} failure={feedback.failure} onDismiss={() => setRefreshFeedback(undefined)} />}
         {list.error && <div className="workspace-notice" role="status">Showing the last available account list. {list.error}</div>}
         {status.error && <div className="workspace-notice" role="status">Current connection status is unavailable. Cached records may still be usable.</div>}
-        <main id="main-content" tabIndex={-1} className="workspace-content">
-          {render(routeProps)}
+        <main id="main-content" tabIndex={-1} className="workspace-content" key={workspaceTabs.activeId}>
+          <OpenWorkspaceTabContext.Provider value={workspaceTabs.open}>
+            {render(routeProps)}
+          </OpenWorkspaceTabContext.Provider>
         </main>
         {enrolling && <Modal side label={enrolling.initial ? "Edit account" : "Add account"} onClose={() => setEnrolling(undefined)}>
           <Onboarding initial={enrolling.initial} search={route.search} onCancel={() => setEnrolling(undefined)} onReady={finishOnboarding} />

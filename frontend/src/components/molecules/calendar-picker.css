@@ -2,7 +2,7 @@
   display: grid;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--analytics-divider);
+  border: 1px solid var(--analytics-control-border);
   border-radius: 12px;
 }
 
